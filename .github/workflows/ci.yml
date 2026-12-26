@@ -19,4 +19,4 @@ jobs:
       - run: sh build.sh
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --frozen -- -D warnings
-      - run: cargo test --frozen
+      - run: cargo test --frozen -- --nocapture
