@@ -32,6 +32,18 @@ The display uses [Mode 3 and KEYINPUT](https://mgba-emu.github.io/gbatek/). To c
 
 The Rust replay executes assembled ARM instructions at the cartridge entry with synthetic scanlines and keypad input, checking sampled pixels. It also compares all 1,536 combinations of focus, flood, response, last dock and six low button bits against a separate Rust rule. Dispatch rechecks the legal berth on every confirmation. Changes and cancellation clear previews before a simultaneous A can commit.
 
+The [controller sweep](tests/reachable.rs) follows the [SNES held-button checks](https://github.com/pueo-labs/tokens4snes/blob/05fc717/tools/tokens4snes-cli/src/cancel_controls.rs) and starts at the ARM reset branch. Run `cargo test --frozen --test reachable -- --nocapture` after building. Each raw sample combines A (1), B (2), Select (4) and one direction (0, Right 16 or Left 32). Zero releases all buttons. Opposite directions, unused buttons and frame timing are outside this graph.
+
+Breadth-first search finds 384 combinations of focus, flood, response, boat and previous pad. Each of the 24 next samples goes through the native keypad loop. After the draw, the test checks display mode, both focus lines, both berth lights, both boat positions and the radio bar. It saves CPU and memory at the VBlank poll and checks a snapshot against a fresh boot at every new depth. A failing edge prints the shortest frame sequence reaching it in this graph with expected and observed values.
+
+| Route | Distinct state and raw pad pairs |
+| --- | ---: |
+| Original 14-sample script | 12 |
+| 9,216 seeded random samples | 3,657 |
+| Complete sweep, longest prefix nine samples | 9,216 |
+
+The sweep covers 768 times as many pairs as the script. Three temporary instruction changes have short counterexamples. Holding A twice (1, 1) catches missing edge detection. A+B (3) catches ignored cancellation. A then Select (1, 4) catches a preview left on screen through a tide change. Both the clean and altered instructions replay from boot. These tests leave the built image unchanged. CI prints host sweep duration separately from cartridge evidence.
+
 Local receipt with GNU ARM binutils 2.34 and Rust 1.99.1 used 1,108 bytes of ROM including header space. The build prints size and SHA-256. CPU tests cannot measure VBlank fit, real input latency or BIOS compatibility. Next for [issue 1](https://github.com/pueo-labs/tokens4gba/issues/1) are a normal-speed mGBA capture, measured deadlines, and an integer kernel bench before choosing a checkpoint. The synchronous authored control does not yet exercise stale model completions.
 
 The oracle uses Rust std. Tests add armv4t_emu 0.1.3 (MIT, default features, only log 0.4.35 transitively, MIT or Apache-2.0) for portable instruction execution without a GUI debugger. A std-only rule test would miss assembly errors. Locked dependencies must be fetched once. No crate enters the image.

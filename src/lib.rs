@@ -1,5 +1,5 @@
 //! Authored Night Ferry reference. The handheld never calls this code.
-#[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, Default, PartialEq, Eq, Hash, Clone, Copy)]
 pub enum Signal {
     #[default]
     Idle,
@@ -7,7 +7,7 @@ pub enum Signal {
     Refused,
 }
 
-#[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, Default, PartialEq, Eq, Hash, Clone, Copy)]
 pub struct Harbor {
     pub east: bool,
     pub flood: bool,
