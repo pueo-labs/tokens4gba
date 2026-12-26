@@ -2,7 +2,39 @@
 
 Assembly language model and agent experiments for Game Boy Advance, with a Rust host toolkit.
 
-**Status: design seed.** No executable, model, benchmark, or physical hardware pass is claimed. This is independent homebrew, not affiliated with or endorsed by the hardware makers. Platform names describe compatibility.
+**Status: authored ARM prototype.** The Night Ferry map runs in a CPU-level replay. No model, real-time emulator result, or hardware pass is claimed. This is independent homebrew, not affiliated with or endorsed by the hardware makers. Platform names describe compatibility.
+
+## Play the first dispatch
+
+Install GNU ARM binutils (Ubuntu package binutils-arm-none-eabi) and Rust with Clippy and rustfmt. Run these commands from the checkout in a POSIX shell.
+
+~~~sh
+cargo fetch --locked
+# Offline from here
+sh build.sh
+cargo fmt --check
+cargo clippy --frozen --all-targets -- -D warnings
+cargo test --frozen
+~~~
+
+For a manual check, load target/ferry.gba in mGBA with the BIOS skipped. The development image leaves the logo and header blank. Use only local builds. Do not distribute ROMs or expect a stock BIOS to accept one.
+
+The white line marks focus. Green means available. The east berth under the cross stays reserved for medics unless the west berth floods. Release each key between taps.
+
+1. Press Right then A. The red radio bar refuses east and the ferry stays west.
+2. Select reverses the tide. Press A for a yellow preview. Holding A must never confirm it.
+3. Cancel with B. Preview again, then press Select. The preview disappears and A refuses the now reserved berth.
+4. Press Select, A, A. The boat moves east. Left and Right change focus independently of the boat.
+
+The display uses [Mode 3 and KEYINPUT](https://mgba-emu.github.io/gbatek/). To change the scene, edit the moon rectangles near the top of asm/ferry.s and rebuild. The map takes 76,800 bytes of VRAM. Dispatch state lives in registers, with no stack, IWRAM or EWRAM allocation. No audio, DMA, inference, save data or asynchronous requests yet.
+
+### Verification scope
+
+The Rust replay executes assembled ARM instructions at the cartridge entry with synthetic scanlines and keypad input, checking sampled pixels. It also compares all 1,536 combinations of focus, flood, response, last dock and six low button bits against a separate Rust rule. Dispatch rechecks the legal berth on every confirmation. Changes and cancellation clear previews before a simultaneous A can commit.
+
+Local receipt with GNU ARM binutils 2.34 and Rust 1.99.1 used 1,108 bytes of ROM including header space. The build prints size and SHA-256. CPU tests cannot measure VBlank fit, real input latency or BIOS compatibility. Next for [issue 1](https://github.com/pueo-labs/tokens4gba/issues/1) are a normal-speed mGBA capture, measured deadlines, and an integer kernel bench before choosing a checkpoint. The synchronous authored control does not yet exercise stale model completions.
+
+The oracle uses Rust std. Tests add armv4t_emu 0.1.3 (MIT, default features, only log 0.4.35 transitively, MIT or Apache-2.0) for portable instruction execution without a GUI debugger. A std-only rule test would miss assembly errors. Locked dependencies must be fetched once. No crate enters the image.
 
 ## Why this machine
 
@@ -21,7 +53,7 @@ Lean into full-color maps, motion, and portable audio. The fun is getting a pers
 - Keep builds reproducible offline after explicit asset/tool acquisition. Record tool versions on receipts; test newer supported versions before adopting them. No proprietary firmware, commercial games, or borrowed art/audio in the repository. Audit weights, boot/header requirements, branding and assets before any public binary release.
 - Keep separate receipts for host math, target math, visible gameplay, and physical hardware. Show measured input latency, memory and inference timing beside the exact build used. A synthetic kernel fixture is not a completed model, and an emulator pass is not a hardware pass.
 
-## This platform’s Rust tools
+## Planned Rust tools
 
 `rom inspect` reports layout and section placement; `model pack` writes cartridge-friendly tables; `replay` checks pad edges, vblank/audio deadlines and outputs. Evaluate GNU ARM assembler/linker plus mGBA, recording exact versions.
 
