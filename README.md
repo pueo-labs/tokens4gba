@@ -4,6 +4,11 @@ Assembly language model and agent experiments for Game Boy Advance, with a Rust 
 
 **Status: authored ARM prototype.** The Night Ferry map runs in a CPU-level replay. No model, real-time emulator result, or hardware pass is claimed. This is independent homebrew, not affiliated with or endorsed by the hardware makers. Platform names describe compatibility.
 
+[![Night Ferry Dispatch host showcase. The boat waits west while the green east berth is previewed.](docs/captures/fixed.svg)](docs/captures/native.svg)
+
+[Unframed ARM replay](docs/captures/native.svg) ·
+[Left](docs/captures/left.svg) · [Fixed](docs/captures/fixed.svg) · [Right](docs/captures/right.svg)
+
 ## Play the first dispatch
 
 Install GNU ARM binutils (Ubuntu package binutils-arm-none-eabi) and Rust with Clippy and rustfmt. Run these commands from the checkout in a POSIX shell.
@@ -68,6 +73,34 @@ Lean into full-color maps, motion, and portable audio. The fun is getting a pers
 ## Planned Rust tools
 
 `rom inspect` reports layout and section placement; `model pack` writes cartridge-friendly tables; `replay` checks pad edges, vblank/audio deadlines and outputs. Evaluate GNU ARM assembler/linker plus mGBA, recording exact versions.
+
+## Host showcase
+
+The canonical image is the unframed 240 by 160 display, shown at 3x.
+Right, A, Select, A first refuses the reserved berth, reverses the tide,
+then previews the crossing. The white marker is over the east dock. The
+yellow radio bar means the boat is still waiting for confirmation.
+
+Open the three framed SVGs at the same zoom. The water, housing and glass
+move by different amounts. The display stays at (216, 90) in every
+1152 by 660 view. The surround is an original host illustration. It is
+absent from the cartridge. The capture uses synthetic scanlines, with no
+claim about display timing, physical hardware or player readability.
+
+After building the cartridge, run the check from the repository root.
+
+~~~sh
+cargo test --frozen --test reachable compare_views
+~~~
+
+To replace the four captures after an intentional art change, run that
+command with `FERRY_REFRESH=1`, inspect the diff, then repeat without it.
+The [Rust test](tests/support/showcase.rs) reads every Mode 3 pixel back
+from the color runs, rejects gaps and overlaps, and checks the same screen
+block is painted last in each saved view. A one-pixel change is a negative
+control. The [NES capture checks](https://github.com/pueo-labs/tokens4nes/blob/ea10c39/tools/tokens4nes-cli/src/readme_captures.rs)
+likewise preserve native pixels. The [SNES comparison](https://github.com/pueo-labs/tokens4snes/blob/main/docs/previews/README.md#host-showcase)
+also moves the surroundings independently of the screen.
 
 ## Build order
 

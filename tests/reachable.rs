@@ -267,3 +267,6 @@ fn shortest_counterexamples_replay_from_boot() {
         assert_eq!(Machine::play(&image(), witness).view(), failure.expected);
     }
 }
+
+#[path = "support/showcase.rs"]
+mod showcase;
