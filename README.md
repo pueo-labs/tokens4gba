@@ -70,9 +70,22 @@ Lean into full-color maps, motion, and portable audio. The fun is getting a pers
 - Keep builds reproducible offline after explicit asset/tool acquisition. Record tool versions on receipts; test newer supported versions before adopting them. No proprietary firmware, commercial games, or borrowed art/audio in the repository. Audit weights, boot/header requirements, branding and assets before any public binary release.
 - Keep separate receipts for host math, target math, visible gameplay, and physical hardware. Show measured input latency, memory and inference timing beside the exact build used. A synthetic kernel fixture is not a completed model, and an emulator pass is not a hardware pass.
 
+## Check a local GBA build
+
+Install Rust with Clippy and rustfmt. The inspector uses only the standard library; no ARM binutils, BIOS, emulator or network access are needed to run the inspector tests.
+
+~~~sh
+cargo fmt --check
+cargo clippy --all-targets --frozen -- -D warnings
+cargo test --frozen --test inspect
+cargo run --frozen -- inspect target/ferry.gba --vram 76800
+~~~
+
+The inspector checks the [GBATEK cartridge header](https://mgba-emu.github.io/gbatek/#gbacartridgeheader) up to the 32 MiB stock ROM window (`0x08000000` through `0x09FFFFFF`), verifies 4-byte ARM word alignment and that the entry word at `0x00` is an unconditional ARM branch into the payload, distinguishes blank skip-BIOS development headers from formatted headers with fixed byte `0x96` (`0xB2`) and a matching complement checksum (`0xBD`), and checks optional IWRAM (32 KiB), EWRAM (256 KiB) and VRAM (96 KiB) reserves separately. No image-supplied string is printed or executed.
+
 ## Planned Rust tools
 
-`rom inspect` reports layout and section placement; `model pack` writes cartridge-friendly tables; `replay` checks pad edges, vblank/audio deadlines and outputs. Evaluate GNU ARM assembler/linker plus mGBA, recording exact versions.
+`ferry inspect` checks ROM layout, header checksums and static IWRAM/EWRAM/VRAM budgets; `model pack` writes cartridge-friendly tables; `replay` checks pad edges, vblank/audio deadlines and outputs. Evaluate GNU ARM assembler/linker plus mGBA, recording exact versions.
 
 ## Host showcase
 

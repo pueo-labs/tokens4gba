@@ -1,4 +1,8 @@
-//! Authored Night Ferry reference. The handheld never calls this code.
+//! Authored Night Ferry reference and static GBA ROM inspector.
+//! The handheld never calls this code.
+
+pub mod rom;
+
 #[derive(Debug, Default, PartialEq, Eq, Hash, Clone, Copy)]
 pub enum Signal {
     #[default]
