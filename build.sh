@@ -11,3 +11,9 @@ arm-none-eabi-ld -Ttext=0x08000000 -o target/vignette.elf target/vignette.o
 arm-none-eabi-objcopy -O binary target/vignette.elf target/vignette.gba
 wc -c target/vignette.gba
 sha256sum target/vignette.gba
+
+arm-none-eabi-as --fatal-warnings -o target/survey.o asm/survey.s
+arm-none-eabi-ld -Ttext=0x08000000 -o target/survey.elf target/survey.o
+arm-none-eabi-objcopy -O binary target/survey.elf target/survey.gba
+wc -c target/survey.gba
+sha256sum target/survey.gba
