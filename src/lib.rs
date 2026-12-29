@@ -2,6 +2,7 @@
 //! The handheld never calls this code.
 
 pub mod rom;
+pub mod survey;
 pub mod vignette;
 
 #[derive(Debug, Default, PartialEq, Eq, Hash, Clone, Copy)]
