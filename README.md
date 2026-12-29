@@ -85,7 +85,7 @@ The inspector checks the [GBATEK cartridge header](https://mgba-emu.github.io/gb
 
 ## Planned Rust tools
 
-`ferry inspect` checks ROM layout, header checksums and static IWRAM/EWRAM/VRAM budgets; `model pack` writes cartridge-friendly tables; `replay` checks pad edges, vblank/audio deadlines and outputs. Evaluate GNU ARM assembler/linker plus mGBA, recording exact versions.
+`ferry inspect` checks ROM layout, header checksums and static IWRAM/EWRAM/VRAM budgets; `ferry vignette` prints the static audiovisual/compositing budget study for the optional [ferry-radio vignette experiment](docs/vignette.md) (`asm/vignette.s` -> `target/vignette.gba`, verified in `tests/vignette.rs`); `model pack` writes cartridge-friendly tables; `replay` checks pad edges, vblank/audio deadlines and outputs. Evaluate GNU ARM assembler/linker plus mGBA, recording exact versions.
 
 ## Host showcase
 
