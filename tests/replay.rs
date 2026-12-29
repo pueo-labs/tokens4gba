@@ -3,6 +3,9 @@ use ferry::{Harbor, Signal};
 
 fn machine(entry: u32) -> (Cpu, ExampleMem) {
     let rom = std::fs::read("target/ferry.gba").expect("run sh build.sh first");
+    let layout = ferry::rom::inspect_rom(&rom).expect("built ferry.gba must pass ROM inspection");
+    assert_eq!(layout.logo, ferry::rom::LogoState::Blank);
+    assert_eq!(layout.header, ferry::rom::HeaderState::BlankDevHeader);
     let mut mem = ExampleMem::new();
     for (i, b) in rom.into_iter().enumerate() {
         mem.w8(0x08000000 + i as u32, b);
