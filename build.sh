@@ -17,3 +17,9 @@ arm-none-eabi-ld -Ttext=0x08000000 -o target/survey.elf target/survey.o
 arm-none-eabi-objcopy -O binary target/survey.elf target/survey.gba
 wc -c target/survey.gba
 sha256sum target/survey.gba
+
+arm-none-eabi-as --fatal-warnings -o target/lowwater.o asm/lowwater.s
+arm-none-eabi-ld -Ttext=0x08000000 -o target/lowwater.elf target/lowwater.o
+arm-none-eabi-objcopy -O binary target/lowwater.elf target/lowwater.gba
+wc -c target/lowwater.gba
+sha256sum target/lowwater.gba

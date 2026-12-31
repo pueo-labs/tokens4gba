@@ -1,9 +1,9 @@
 use ferry::rom::{MemoryBudget, report_reader};
-use ferry::{survey, vignette};
+use ferry::{lowwater, survey, vignette};
 use std::{env, fs::File, path::Path, process::ExitCode};
 
 fn usage() -> String {
-    "usage: ferry inspect PATH [--iwram BYTES] [--ewram BYTES] [--vram BYTES]\n       ferry vignette\n       ferry survey".into()
+    "usage: ferry inspect PATH [--iwram BYTES] [--ewram BYTES] [--vram BYTES]\n       ferry vignette\n       ferry survey\n       ferry lowwater".into()
 }
 
 fn parse_u64(raw: Option<&std::ffi::OsString>, flag: &str) -> Result<u64, String> {
@@ -19,6 +19,9 @@ fn run() -> Result<String, String> {
     }
     if args.len() == 1 && args[0] == "survey" {
         return survey::format_report().map_err(str::to_owned);
+    }
+    if args.len() == 1 && args[0] == "lowwater" {
+        return lowwater::format_report().map_err(str::to_owned);
     }
     if args.len() < 2 || args[0] != "inspect" {
         return Err(usage());
