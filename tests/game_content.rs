@@ -5,9 +5,10 @@ mod support;
 
 use ferry::game::build::{HEADER, Header, supply_logo, write_header};
 use ferry::game::font;
-use ferry::game::nights::{Shift, campaign, open_water};
+use ferry::game::nights::{EBBING, MAKING, Shift, campaign, open_water, rule, streams};
+use ferry::game::rules::*;
 use ferry::game::save::{COPY, Save};
-use ferry::game::text::{LINES, PLACES, width, wrap};
+use ferry::game::text::{LINES, PLACES as NAMES, width, wrap};
 use ferry::rom::{HeaderState, LogoState, inspect_rom};
 use support::cart;
 
@@ -28,7 +29,7 @@ fn fill(s: &str, messages: [&str; 4]) -> String {
             .map(|a| a.to_uppercase().chain(c).collect::<String>())
             .unwrap_or_default()
     };
-    let widest = PLACES
+    let widest = NAMES
         .map(place)
         .into_iter()
         .max_by_key(|p| width(p))
@@ -81,13 +82,25 @@ fn every_line_fits_the_panel_at_its_widest() {
     let widest = |v: &[&'static str]| *v.iter().max_by_key(|s| width(s)).expect("lines");
     // Said by the mate, beside her picture, and waiting for the A key.
     for n in [
-        "GO", "GO_SLOW", "GO_WARY", "DIVERT1", "DIVERT2", "DIVERT3", "WAIT", "NO1", "NO2", "NO3",
-        "NO4", "NO5", "TRY1", "TRY2", "TRY3", "TURN1", "TURN2", "TURN3", "STOP1", "STOP2", "STOP3",
-        "STOP4", "HOLDS", "HALTS", "DOCKS", "CALLS", "BOARDS", "LANDS1", "LANDS2", "LANDS3",
-        "RELIT", "TURNED", "THINK", "THINK1", "THINK2", "END1", "END2", "END3", "GOLD", "FAIR",
-        "THIN",
+        "GO", "GO_SLOW", "GO_WARY", "DIVERT1", "DIVERT2", "DIVERT3", "WAIT", "WAIT1", "WAIT2",
+        "NO1", "NO2", "NO3", "NO4", "NO5", "NO6", "NO7", "HOLDS1", "HOLDS2", "LANDS4", "RELIT1",
+        "STAYS3", "FULL", "DARK", "LAST", "TOO_LATE", "TRY1", "TRY2", "TRY3", "TURN1", "TURN2",
+        "TURN3", "STOP1", "STOP2", "STOP3", "STOP4", "HOLDS", "HALTS", "DOCKS", "CALLS", "BOARDS",
+        "LANDS1", "LANDS2", "LANDS3", "RELIT", "TURNED", "THINK", "THINK1", "THINK2", "END1",
+        "HOME", "HOME1", "END3", "GOLD", "FAIR", "THIN",
     ] {
         check(fill(line(n), [name, widest(&why), "", ""]), WITH_FACE, true);
+    }
+    for (i, r) in all
+        .iter()
+        .flat_map(|s| s.fares.iter())
+        .map(|f| (&f.name, &f.request))
+    {
+        for why in &why {
+            check(fill(line("STAYS2"), [i, "", why, ""]), WITH_FACE, true);
+        }
+        let only = line("STAYS1").replace('\x11', NAMES[r.to as usize]);
+        check(fill(&only, [i, "", "", ""]), WITH_FACE, true);
     }
     for n in [
         "CREDIT",
@@ -95,10 +108,10 @@ fn every_line_fits_the_panel_at_its_widest() {
         "CREDIT2",
         "DAMAGED",
         "OVER",
-        "PAUSED",
         "OPEN_SHUT",
         "OPEN_MENU",
         "MENU_NEW",
+        "LIST_NONE",
     ] {
         check(fill(line(n), [""; 4]), PLAIN, false);
     }
@@ -116,12 +129,44 @@ fn every_line_fits_the_panel_at_its_widest() {
         for b in &s.brief {
             check((*b).into(), WITH_FACE, true);
         }
-        for end in [s.won, s.lost, line("RECORD")] {
-            check(fill(line("CARD"), ["", "", "", end]), WITH_FACE, true);
+        let card = |end: &str| fill(line("CARD_NEXT"), [""; 4]) + end;
+        for end in [s.won, line("RECORD"), line("TOO_LATE")] {
+            check(card(end), WITH_FACE, true);
+        }
+        for end in [s.lost, s.lost_lit] {
+            check(end.into(), WITH_FACE, true);
         }
         for f in &s.fares {
+            let rule = rule(&f.request);
             for n in ["WAITS", "RIDES"] {
-                check(fill(line(n), [&f.name, "", "", &f.card]), PLAIN, false);
+                check(
+                    fill(line(n), [&f.name, &rule, "", &f.card]),
+                    WITH_FACE,
+                    false,
+                );
+            }
+            let names = [&f.name, "", "", ""];
+            check(card(&fill(line("LEFT"), names)), WITH_FACE, true);
+            for g in s.fares.iter().filter(|g| g.name != f.name) {
+                for n in ["LEFT1", "LEFT2"] {
+                    let names = [f.name.as_str(), &g.name, "", ""];
+                    check(card(&fill(line(n), names)), WITH_FACE, true);
+                }
+            }
+            // The list keeps each person on one line.
+            for (n, from, to) in [
+                ("LIST_AT", f.request.from, f.request.to),
+                ("LIST_ON", 1, f.request.to),
+            ] {
+                let short = |p: u8| {
+                    [
+                        "SHORT", "SHORT1", "SHORT2", "SHORT3", "SHORT4", "SHORT5", "SHORT6",
+                    ][p as usize]
+                };
+                let row = fill(line(n), [&f.name, line(short(to)), "", line(short(from))]);
+                if wrap(&row, PLAIN).len() != 1 {
+                    check(format!("{row}\n\n\n\n"), PLAIN, false);
+                }
             }
         }
     }
@@ -157,7 +202,7 @@ fn words_use_only_glyphs_we_have_and_plain_marks() {
                 .flat_map(|f| [f.name.as_str(), f.card.as_str()]),
         );
         texts.extend(&s.brief);
-        texts.extend([s.title.as_str(), s.won, s.lost]);
+        texts.extend([s.title.as_str(), s.won, s.lost, s.lost_lit]);
     }
     for t in &texts {
         for c in t.chars().filter(|c| *c >= ' ') {
@@ -169,15 +214,103 @@ fn words_use_only_glyphs_we_have_and_plain_marks() {
     assert!(!font::has('\u{2014}') && !font::has('\u{1f6a2}'));
 }
 
+/// The berths a card promises, read from its words alone.
+fn promised(words: &str, flood: bool) -> Vec<u8> {
+    let plain = words.replace(['\x01', '\x02'], "").to_lowercase();
+    (0..PLACES as u8)
+        .filter(|p| {
+            let name = NAMES[*p as usize].trim_start_matches("the ").to_lowercase();
+            let hearth = plain.contains("any other hearth")
+                && line(&format!(
+                    "PLACE{}",
+                    if *p == 0 {
+                        String::new()
+                    } else {
+                        p.to_string()
+                    }
+                ))
+                .contains("hearth");
+            let wet = plain.contains(&format!("{name} in a flood"));
+            hearth || plain.contains(&name) && (flood || !wet)
+        })
+        .collect()
+}
+
+/// Every card in the game, at every berth, dry and flooded, on a direct order
+/// and on a turn by leave: who the card says may land there, and who does.
 #[test]
-fn the_card_tells_the_truth_about_other_berths() {
+fn every_card_says_what_the_landing_rule_does() {
+    let (mut cards, mut landings) = (0, 0);
     for s in shifts() {
         for f in &s.fares {
-            let only = f.card.contains("Only") || f.card.contains("only");
+            let words = rule(&f.request);
+            for flood in [false, true] {
+                let mut night = s.night.clone();
+                night.tide.fill(if flood { 110 } else { 80 });
+                let promised = promised(&words, flood);
+                for p in 0..PLACES as u8 {
+                    for turned in [false, true] {
+                        let mut h = Harbor::new(&night);
+                        h.dest = p;
+                        h.order.place = if turned { f.request.to } else { p };
+                        assert_eq!(
+                            h.lands(&f.request, p).is_ok(),
+                            promised.contains(&p),
+                            "{}: {} at {} (flood {flood}): {words:?}",
+                            s.title,
+                            f.name,
+                            NAMES[p as usize],
+                        );
+                        landings += u32::from(promised.contains(&p));
+                    }
+                }
+            }
+            cards += 1;
+        }
+    }
+    println!("{cards} cards, {landings} landings");
+}
+
+/// The arrow on the tide board turns once at each slack water and never flutters.
+#[test]
+fn the_tide_arrow_turns_only_at_slack_water() {
+    for s in shifts() {
+        let run: Vec<u8> = streams(&s.night)[..MINUTES as usize].to_vec();
+        for t in 12..MINUTES as usize - 12 {
+            let (was, is) = (s.night.tide[t - 12], s.night.tide[t + 11]);
+            match run[t] {
+                MAKING => assert!(is > was, "{} {t}", s.title),
+                EBBING => assert!(was > is, "{} {t}", s.title),
+                _ => assert!(is.abs_diff(was) < 7, "{} {t}", s.title),
+            }
+        }
+        let turns: Vec<u8> = run.chunk_by(|a, b| a == b).map(|c| c[0]).collect();
+        assert!(turns.len() <= 6, "{}: {turns:?}", s.title);
+        assert!(
+            turns
+                .windows(2)
+                .all(|w| w[0] | w[1] != MAKING | EBBING || w.contains(&0)),
+            "{turns:?}"
+        );
+    }
+}
+
+/// What the note on a berth offers is what the berth serves.
+#[test]
+fn every_berth_note_lists_its_services() {
+    for p in 0..PLACES {
+        let n = if p == 0 { String::new() } else { p.to_string() };
+        let note = line(&format!("PLACE{n}")).to_lowercase();
+        for (why, word) in [
+            (DOCTOR, "doctor"),
+            (TRAIN, "train"),
+            (HOME, "hearth"),
+            (CARGO, "cargo"),
+        ] {
             assert_eq!(
-                only, f.request.strict,
-                "{}: {} {:?}",
-                s.title, f.name, f.card
+                SERVES[p] >> why & 1 != 0,
+                note.contains(word),
+                "{note} and {word}"
             );
         }
     }
@@ -241,13 +374,18 @@ fn saves_read_back_and_damage_is_noticed() {
     let mut s = Save::at_night(5);
     s.set("sv_turn", 9);
     let ram = s.image();
-    assert_eq!(Save::read(&ram), Some(s));
-    for at in [0, 4, 77, 155] {
+    assert_eq!(Save::read(&ram), Some(s.clone()));
+    for at in [0, 4, 77, 199] {
         let mut bad = ram.clone();
         bad[COPY + at] ^= 1;
         assert_eq!(Save::read(&bad), None, "byte {at}");
     }
     assert_eq!(Save::read(&[0xff; 0x8000]), None);
+    // A log from the first version, which knew less.
+    s.set("sv_carried", 30);
+    let old = Save::read(&s.old_image()).expect("an old log");
+    assert_eq!((old.get("sv_night"), old.get("sv_screen")), (5, 0));
+    assert_eq!(old.get("sv_extra"), 16);
 }
 
 #[test]

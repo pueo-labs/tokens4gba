@@ -7,11 +7,13 @@
 mod support;
 
 use ferry::emu::{self, Core, Picture};
-use ferry::game::layout::{MODES, SCENES, index};
-use ferry::game::nights::{campaign as nights, open_water, solve};
+use ferry::game::layout::{MODES, SCENES, index, offset};
+use ferry::game::nights::{Shift, campaign as nights, open_water, solve};
 use ferry::game::robot::{Player, campaign, field, tap};
-use ferry::game::rules::CHANNELS;
+use ferry::game::rules::*;
 use ferry::game::save::{COPY, Save};
+use ferry::game::text::{LINES, PLACES as NAMES};
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -57,6 +59,18 @@ fn into_play(c: &mut Core) {
     tap(c, emu::START);
     idle(c, 70);
     assert_eq!(field(c, "scene"), scene("PLAY"));
+    hear(c);
+}
+
+/// Press A until nothing is waiting to be read.
+fn hear(c: &mut Core) {
+    for _ in 0..40 {
+        if field(c, "mode") == mode("ROAM") && field(c, "ev_in") == field(c, "ev_out") {
+            return;
+        }
+        tap(c, emu::A);
+    }
+    panic!("a message would not go away");
 }
 
 fn listen(samples: &[i16], rate: usize) -> Result<(), String> {
@@ -127,7 +141,7 @@ fn cold_boot_to_ending(t: &Table) {
         tour.best.iter().map(|b| u32::from(*b)).collect::<Vec<_>>()
     );
     assert_eq!(tour.late, 0, "frames were missed");
-    assert!(tour.busy < 228);
+    assert!(tour.busy <= 200, "{} lines", tour.busy);
     assert_eq!(seen.len(), SCENES.len(), "every scene was shown");
     assert_eq!(thin, None, "a picture with too few colors");
     assert_eq!(save.get("sv_done"), 1);
@@ -166,7 +180,6 @@ fn an_open_water_shift(t: &Table) {
         watch: Box::new(|_| {}),
         pads: Vec::new(),
     };
-    tap(&mut p.core, emu::DOWN);
     tap(&mut p.core, emu::DOWN);
     tap(&mut p.core, emu::A);
     idle(&mut p.core, 60);
@@ -209,9 +222,9 @@ fn a_torn_save_costs_one_night_at_most(t: &Table) {
     assert_eq!(field(&t.menu(Some(&ram)), "sv_night"), 3);
 
     // The power went half way through writing the newer copy.
-    for cut in [4, 40, 100, 151, 155] {
+    for cut in [4, 40, 100, 195, 199] {
         let mut torn = ram.clone();
-        torn[COPY + cut..COPY + 156].fill(0xff);
+        torn[COPY + cut..COPY + 200].fill(0xff);
         let c = t.menu(Some(&torn));
         assert_eq!(field(&c, "sv_night"), 2, "cut at {cut}");
         assert_eq!(field(&c, "page"), 1);
@@ -227,7 +240,7 @@ fn a_torn_save_costs_one_night_at_most(t: &Table) {
     drop(c);
     // A new cartridge is not a damaged one.
     let c = t.menu(Some(&[0xff; 0x8000]));
-    assert_eq!((field(&c, "sv_night"), field(&c, "page")), (0, 1));
+    assert_eq!((field(&c, "sv_night"), field(&c, "page")), (0, 4));
 }
 
 fn restless_hands_never_drop_a_frame(t: &Table) {
@@ -264,6 +277,7 @@ fn restless_hands_never_drop_a_frame(t: &Table) {
         assert_eq!(field(&c, "late"), 0, "night {} missed frames", night + 1);
         busiest = busiest.max(field(&c, "busy"));
     }
+    assert!(busiest <= 200, "{busiest} lines");
     println!("  busiest frame {busiest} of 228 lines");
 }
 
@@ -342,6 +356,429 @@ fn the_crew_can_be_stopped(t: &Table) {
     assert_eq!(field(&c, "dest"), 255, "it lies at the next mark");
 }
 
+/// Bytes in one night's table.
+fn night_size() -> usize {
+    std::fs::read_to_string("target/game/defs.inc")
+        .expect("definitions")
+        .lines()
+        .find_map(|l| l.strip_prefix(".equ NIGHT_SIZE, ")?.parse().ok())
+        .expect("a size")
+}
+
+fn said(name: &str) -> &'static str {
+    LINES.iter().find(|l| l.0 == name).expect(name).1
+}
+
+/// Fill a line's blanks the way the cartridge does, without its colors.
+fn fill(template: &str, places: [u8; 2], time: u16, names: [&str; 2]) -> String {
+    let clock = |t: u16| format!("{:02}:{:02}", (t / 60 + 20) % 24, t % 60);
+    let mut out = String::new();
+    for c in template.chars() {
+        match c as u32 {
+            1 | 2 => {}
+            10 => out.push(' '),
+            i @ 0x10..0x12 => out.push_str(NAMES[places[i as usize - 0x10] as usize]),
+            0x14..0x18 => out.push_str(&clock(time)),
+            i @ 0x1c..0x1e => out.push_str(names[i as usize - 0x1c]),
+            _ => out.push(c),
+        }
+    }
+    out.to_lowercase()
+}
+
+/// What may be said about each thing that happened, worked out from the rules'
+/// own record and not from the cartridge.
+fn truth(h: &Harbor, s: &Shift, events: &[Event]) -> Vec<String> {
+    let fare = |a: u8| (&s.fares[a as usize], s.fares[a as usize].name.as_str());
+    let mut out = Vec::new();
+    for (i, e) in events.iter().enumerate() {
+        out.push(match *e {
+            Event::Calls(a) if h.seats[a as usize] != Seat::Waiting => continue,
+            Event::Docks(_) if i + 1 < events.len() => continue,
+            Event::Calls(a) => fill(
+                said("CALLS"),
+                [0, fare(a).0.request.from],
+                0,
+                [fare(a).1, ""],
+            ),
+            Event::Boards(a) => fill(
+                said("BOARDS"),
+                [0, fare(a).0.request.to],
+                0,
+                [fare(a).1, ""],
+            ),
+            Event::Lands(a, points) => {
+                let (f, name) = fare(a);
+                let late = h.now > f.request.due;
+                let here = f.request.to == h.node;
+                let line = match (late, here, points) {
+                    (true, _, 1) => "LANDS1",
+                    (false, false, 2) => "LANDS2",
+                    (false, true, 3) => "LANDS3",
+                    (false, false, 3) => "LANDS4",
+                    odd => panic!("{name}: {odd:?}"),
+                };
+                fill(said(line), [0, h.node], 0, [name, ""])
+            }
+            Event::Diverts(to, cause) => fill(
+                said(&format!("TURN{cause}")),
+                [h.order.place, to],
+                0,
+                [""; 2],
+            ),
+            Event::Stops(cause) => fill(
+                said(&format!("STOP{cause}")),
+                [h.order.place, 0],
+                0,
+                [""; 2],
+            ),
+            Event::Holds(until) => {
+                let why = h.tide_why(h.node, h.now, h.order.place);
+                let line = ["HOLDS", "HOLDS1", "HOLDS2"][why as usize];
+                fill(said(line), [0; 2], until, [""; 2])
+            }
+            Event::Docks(a) => fill(said("DOCKS"), [a, 0], 0, [""; 2]),
+            Event::Relit(dark) => fill(
+                said(if dark { "RELIT1" } else { "RELIT" }),
+                [0; 2],
+                0,
+                [""; 2],
+            ),
+            Event::Stays(a, why) => {
+                let (f, name) = fare(a);
+                let need = said(["WHY", "WHY1", "WHY2", "WHY3"][f.request.need as usize]);
+                match why {
+                    ONLY => fill(said("STAYS1"), [0, f.request.to], 0, [name, ""]),
+                    KIND => {
+                        let line = said("STAYS2").replace('\x1e', need);
+                        fill(&line, [0, h.node], 0, [name, ""])
+                    }
+                    _ => fill(said("STAYS3"), [0; 2], 0, [name, ""]),
+                }
+            }
+            Event::Full(a) => fill(said("FULL"), [0; 2], 0, [fare(a).1, ""]),
+            Event::Dark => fill(said("DARK"), [0; 2], 0, [""; 2]),
+            Event::LastCall => fill(said("LAST"), [0; 2], 0, [""; 2]),
+        });
+    }
+    out
+}
+
+/// A dispatcher who carries people about in no good order, and forgets some.
+fn careless(night: &Night, d: &mut Dice) -> Vec<(u16, Order)> {
+    let mut h = Harbor::new(night);
+    let mut out = Vec::new();
+    let idle = d.roll(30);
+    let quits = 120 + d.roll(200) as u16;
+    loop {
+        if h.dest == NOWHERE && h.left == 0 && h.now < quits && d.roll(idle + 1) == 0 {
+            let o = Order {
+                place: d.byte(PLACES),
+                why: d.byte(4),
+                unless: d.byte(4),
+            };
+            if h.send(o).verdict != REFUSE {
+                out.push((h.now, o));
+            }
+        }
+        if !h.tick() {
+            return out;
+        }
+    }
+}
+
+/// Early, late, partial and out of order: whatever a dispatcher makes of a
+/// night, everything said about it has to be what the rules recorded.
+fn every_claim_on_the_radio_is_true(t: &Table) {
+    let mut d = Dice(77);
+    let mut all = nights();
+    all.truncate(8);
+    all.extend(open_water().into_iter().take(1));
+    let (mut lines, mut kinds) = (0, BTreeSet::new());
+    let mut endings = [0; 4];
+    for (n, s) in all.iter().enumerate() {
+        for round in 0..3 {
+            let orders = match round {
+                0 => Vec::new(),
+                _ => careless(&s.night, &mut d),
+            };
+            // What should be heard.
+            let mut h = Harbor::new(&s.night);
+            let mut want = truth(&h, s, &h.events.clone());
+            let mut plan = orders.iter().peekable();
+            loop {
+                while let Some((_, o)) = plan.next_if(|(at, _)| *at == h.now) {
+                    h.send(*o);
+                }
+                h.events.clear();
+                let more = h.tick();
+                want.extend(truth(&h, s, &h.events.clone()));
+                if !more {
+                    break;
+                }
+            }
+            // What is heard.
+            let mut save = Save::at_night(n.min(8) as u32);
+            save.set("sv_open", n.saturating_sub(8) as u32);
+            let heard = RefCell::new(Vec::<(u32, String)>::new());
+            let words = cart().at("words_buf") as usize - 0x0200_0000;
+            let mut done = true;
+            let mut core = t.menu(Some(&save.image()));
+            if n >= 8 {
+                tap(&mut core, emu::DOWN);
+            }
+            tap(&mut core, emu::A);
+            let mut p = Player {
+                core,
+                watch: Box::new(|c| {
+                    let now = field(c, "t_done") != 0 && field(c, "t_ptr") != 0;
+                    let here = field(c, "scene");
+                    let told = here == scene("PLAY") && field(c, "mode") == mode("TOLD");
+                    if now && !done && (told || here == scene("RESULT")) {
+                        let text = c.ewram()[words..].iter().take_while(|b| **b != 0);
+                        let text: String = text
+                            .filter(|b| !matches!(**b, 1 | 2))
+                            .map(|b| if *b == 10 { ' ' } else { *b as char })
+                            .collect();
+                        heard.borrow_mut().push((here, text.to_lowercase()));
+                    }
+                    done = now;
+                }),
+                pads: Vec::new(),
+            };
+            p.night(&s.night, &orders).unwrap();
+            for _ in 0..300 {
+                p.step(0);
+            }
+            let stars = field(&p.core, "leg") as usize;
+            p.tap(emu::A);
+            for _ in 0..200 {
+                p.step(0);
+            }
+            drop(p);
+            let heard = heard.into_inner();
+            let split = heard
+                .iter()
+                .position(|h| h.0 == scene("RESULT"))
+                .expect("a card");
+            let got: Vec<&String> = heard[..split].iter().map(|h| &h.1).collect();
+            for (i, w) in want.iter().enumerate() {
+                assert_eq!(got.get(i), Some(&w), "{} round {round}, line {i}", s.title);
+                kinds.insert(w.split(' ').rev().take(2).collect::<Vec<_>>().join(" "));
+            }
+            assert_eq!(got.len(), want.len(), "{}: {got:?}", s.title);
+            lines += got.len();
+
+            // The card: who landed, who did not, and nothing more.
+            let card = &heard[split].1;
+            let mut left: Vec<&str> = s
+                .fares
+                .iter()
+                .zip(&h.seats)
+                .filter(|(_, seat)| **seat != Seat::Done)
+                .map(|(f, _)| f.name.as_str())
+                .collect();
+            let total = s.fares.len();
+            assert!(
+                card.contains(&format!("{} of {total} landed.", total - left.len())),
+                "{card}"
+            );
+            assert!(card.contains(&format!("{} points", h.points)), "{card}");
+            let table = cart().at("d_nights") as usize - 0x0800_0000 + n * night_size() + 1441;
+            let marks = &cart().rom[table..table + 3];
+            assert_eq!(
+                stars,
+                marks.iter().filter(|m| h.points >= u16::from(**m)).count()
+            );
+            let all_home = left.is_empty();
+            let mut known = BTreeSet::new();
+            left.retain(|n| known.insert(*n));
+            if n < 8 {
+                for (i, name) in left.iter().enumerate() {
+                    assert_eq!(card.contains(&name.to_lowercase()), i < 2, "{name}: {card}");
+                }
+                assert_eq!(card.contains("did not get there"), !all_home, "{card}");
+                assert_eq!(card.ends_with(&s.won.to_lowercase()), all_home && stars > 0);
+            }
+            if stars == 0 && !all_home && n < 8 {
+                let after = &heard[split + 1].1;
+                let line = if h.relit { s.lost_lit } else { s.lost };
+                assert_eq!(after, &fill(line, [0; 2], 0, [""; 2]));
+            }
+            endings[stars] += 1;
+        }
+    }
+    println!(
+        "  {lines} lines heard, {} kinds, stars {endings:?}",
+        kinds.len()
+    );
+    assert!(lines > 200 && endings[0] > 5, "{lines} {endings:?}");
+}
+
+/// A new player is asked once, the answer is kept, and it changes colors only.
+fn the_screen_setting_is_asked_once_and_kept(t: &Table) {
+    let mut c = t.menu(None);
+    assert_eq!(field(&c, "page"), 4, "a new player is asked");
+    tap(&mut c, emu::DOWN);
+    tap(&mut c, emu::A);
+    idle(&mut c, 20);
+    assert_eq!((field(&c, "page"), field(&c, "sv_screen")), (1, 2));
+    let ram = c.save();
+    drop(c);
+    let c = t.menu(Some(&ram));
+    assert_eq!((field(&c, "page"), field(&c, "sv_screen")), (1, 2));
+    drop(c);
+
+    // The same night in both, press for press.
+    let light = |p: &Picture| p.rgb.iter().map(|v| u64::from(*v)).sum::<u64>();
+    let run = |screen: u32| {
+        let mut save = Save::at_night(3);
+        save.set("sv_screen", screen);
+        let mut c = t.menu(Some(&save.image()));
+        into_play(&mut c);
+        idle(&mut c, 200);
+        (c.vram().to_vec(), light(&c.picture()))
+    };
+    let ((tiles, dark), (same, bright)) = (run(1), run(2));
+    assert!(tiles.len() >= 0x18000 && tiles.iter().any(|b| *b != 0));
+    assert!(tiles == same, "only the palettes may differ");
+    println!("  light {dark} at night, {bright} bright");
+    assert!(bright * 2 > dark * 3);
+
+    // Changed from the pause menu, it is kept as well.
+    let mut c = t.menu(Some(&Save::at_night(0).image()));
+    into_play(&mut c);
+    tap(&mut c, emu::START);
+    for _ in 0..8 {
+        if field(&c, "sv_screen") == 2 {
+            break;
+        }
+        tap(&mut c, emu::RIGHT);
+        tap(&mut c, emu::DOWN);
+    }
+    idle(&mut c, 10);
+    let kept = Save::read(&c.save()).expect("a log");
+    assert_eq!((kept.get("sv_screen"), kept.get("sv_night")), (2, 0));
+}
+
+/// The title picture once the town has settled.
+fn town(c: &mut Core) -> Picture {
+    idle(c, 100);
+    c.picture()
+}
+
+fn windows_stay_lit_across_nights(t: &Table) {
+    let mut p = Player {
+        core: t.menu(Some(&Save::at_night(0).image())),
+        watch: Box::new(|_| {}),
+        pads: Vec::new(),
+    };
+    let first = &nights()[0];
+    tap(&mut p.core, emu::A);
+    p.night(&first.night, &solve(&first.night, 200).1).unwrap();
+    idle(&mut p.core, 300);
+    let save = Save::read(&p.core.save()).expect("a log");
+    drop(p);
+    let lit = |s: &Save| (0..8).map(|i| s.0[at_lit() + i].count_ones()).sum::<u32>();
+    assert_eq!(lit(&save), first.fares.len() as u32, "one for each landed");
+
+    // Another night, where nobody gets anywhere, puts none of them out.
+    let mut c = t.menu(Some(&save.image()));
+    into_play(&mut c);
+    for _ in 0..40 {
+        if field(&c, "scene") != scene("PLAY") {
+            break;
+        }
+        hear(&mut c);
+        for _ in 0..400 {
+            c.frame(emu::R);
+        }
+    }
+    idle(&mut c, 200);
+    assert_eq!(field(&c, "scene"), scene("RESULT"));
+    let after = Save::read(&c.save()).expect("a log");
+    assert_eq!(lit(&after), lit(&save));
+    drop(c);
+
+    // And they are on the title picture.
+    let mut none = save.clone();
+    for i in 0..8 {
+        none.set_word(at_lit() + i, 0);
+    }
+    let with = town(&mut t.boot(Some(&save.image())));
+    let without = town(&mut t.boot(Some(&none.image())));
+    let dots = changed(&with, &without);
+    println!("  {} windows, {dots} dots of light", lit(&save));
+    assert!((4..400).contains(&dots));
+}
+
+fn at_lit() -> usize {
+    (offset("sv_lit") - offset("sv_turn")) / 4
+}
+
+fn a_log_from_the_first_version_still_opens(t: &Table) {
+    let mut old = Save::at_night(4);
+    for (i, stars) in [3, 2, 1, 3].into_iter().enumerate() {
+        old.set_word(6 + i, stars);
+    }
+    old.set("sv_carried", 19);
+    let c = t.menu(Some(&old.old_image()));
+    assert_eq!(field(&c, "page"), 4, "no damage, and one new question");
+    let mut c = c;
+    tap(&mut c, emu::A);
+    idle(&mut c, 20);
+    assert_eq!((field(&c, "page"), field(&c, "sv_night")), (1, 4));
+    let new = Save::read(&c.save()).expect("a log of the new kind");
+    assert_eq!(new.0[6..14], old.0[6..14]);
+    assert_eq!((new.get("sv_carried"), new.get("sv_extra")), (19, 16));
+}
+
+/// Light over the map, frame by frame, in a storm.
+fn storm(t: &Table, soft: u32) -> Vec<u32> {
+    let mut save = Save::at_night(7);
+    save.set("sv_flash", soft);
+    let mut c = t.menu(Some(&save.image()));
+    into_play(&mut c);
+    (0..3600)
+        .map(|_| {
+            c.frame(0);
+            let p = c.picture();
+            let map = &p.rgb[..p.width * 120 * 3];
+            map.iter().map(|v| u32::from(*v)).sum::<u32>() / map.len() as u32
+        })
+        .collect()
+}
+
+/// A flash is a jump in light that falls back. Never more than three in a
+/// second, and the soft choice keeps them faint.
+fn lightning_is_never_a_strobe(t: &Table) {
+    let mut jumps = Vec::new();
+    for soft in [0, 1] {
+        let light = storm(t, soft);
+        let (mut starts, mut most) = (Vec::new(), 0);
+        for (i, w) in light.windows(4).enumerate() {
+            let jump = w[3].saturating_sub(w[0]);
+            most = most.max(jump);
+            if jump > 12 && starts.last().is_none_or(|l| i - l > 6) {
+                starts.push(i);
+            }
+        }
+        let busiest = starts
+            .iter()
+            .map(|a| starts.iter().filter(|b| (*a..a + 60).contains(b)).count())
+            .max()
+            .unwrap_or(0);
+        println!(
+            "  soft {soft}: {} flashes in a minute, at most {busiest} in a second, steepest {most}",
+            starts.len()
+        );
+        assert!(busiest <= 3);
+        jumps.push((starts.len(), most));
+    }
+    assert!(jumps[0].0 >= 4, "there is lightning to see");
+    assert!(jumps[1].1 * 2 < jumps[0].1, "soft is not soft");
+}
+
 /// Signature moment: the beam sweeps, and lights only what it covers.
 fn the_light_sweeps_the_harbor(t: &Table) {
     let mut c = t.menu(Some(&Save::at_night(0).image()));
@@ -367,7 +804,11 @@ fn the_light_sweeps_the_harbor(t: &Table) {
 type Check = (&'static str, fn(&Table));
 
 fn main() -> ExitCode {
-    let all: [Check; 9] = [
+    let all: [Check; 14] = [
+        (
+            "every_claim_on_the_radio_is_true",
+            every_claim_on_the_radio_is_true,
+        ),
         ("cold_boot_to_ending", cold_boot_to_ending),
         ("a_wrong_chart_is_caught", a_wrong_chart_is_caught),
         ("an_open_water_shift", an_open_water_shift),
@@ -386,6 +827,19 @@ fn main() -> ExitCode {
         ),
         ("the_crew_can_be_stopped", the_crew_can_be_stopped),
         ("the_light_sweeps_the_harbor", the_light_sweeps_the_harbor),
+        (
+            "the_screen_setting_is_asked_once_and_kept",
+            the_screen_setting_is_asked_once_and_kept,
+        ),
+        (
+            "windows_stay_lit_across_nights",
+            windows_stay_lit_across_nights,
+        ),
+        (
+            "a_log_from_the_first_version_still_opens",
+            a_log_from_the_first_version_still_opens,
+        ),
+        ("lightning_is_never_a_strobe", lightning_is_never_a_strobe),
     ];
     let wanted: Vec<String> = std::env::args()
         .skip(1)

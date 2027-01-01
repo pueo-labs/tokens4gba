@@ -6,9 +6,40 @@ pub const HORIZON: i32 = 84;
 pub const LAMP_X: i32 = 204;
 pub const LAMP_Y: i32 = 30;
 
-/// Stars, moon and far hills.
-pub fn far() -> Canvas {
+/// Stars, moon and far hills, or a lid of cloud over the hills.
+pub fn far(overcast: bool) -> Canvas {
     let mut c = Canvas::new(256, 88);
+    if overcast {
+        clouds(&mut c);
+    } else {
+        heavens(&mut c);
+    }
+    hills(&mut c);
+    c
+}
+
+fn clouds(c: &mut Canvas) {
+    for y in 0..74 {
+        for x in 0..256 {
+            let (fx, fy) = (x as f32, y as f32);
+            let n = noise(fx / 32.0, fy / 9.0, (8, 0), 76) * 0.6
+                + noise(fx / 16.0, fy / 5.0, (16, 0), 77) * 0.3
+                + noise(fx / 8.0, fy / 3.0, (32, 0), 78) * 0.1;
+            // Heavier toward the top, and torn into rags lower down.
+            let t = n * 1.5 - fy / 74.0 * 0.62 + (bayer(x, y) - 0.5) * 0.09;
+            let tone = match t {
+                v if v > 0.62 => 0x1a2444,
+                v if v > 0.5 => 0x243154,
+                v if v > 0.4 => 0x314066,
+                v if v > 0.34 => 0x435379,
+                _ => continue,
+            };
+            c.set(x, y, hex(tone));
+        }
+    }
+}
+
+fn heavens(c: &mut Canvas) {
     for y in 0..70 {
         for x in 0..256 {
             let s = speck(x, y, 70);
@@ -44,6 +75,9 @@ pub fn far() -> Canvas {
             }
         }
     }
+}
+
+fn hills(c: &mut Canvas) {
     for x in 0..256 {
         let ridge = |k: f32, seed: u32, wrap: i32| noise(x as f32 / k, 0.5, (wrap, 0), seed);
         let a = 72.0 - ridge(32.0, 72, 8) * 16.0 - ridge(8.0, 73, 32) * 4.0;
@@ -59,10 +93,14 @@ pub fn far() -> Canvas {
             c.set(x, y, hex(tone));
         }
     }
-    c
 }
 
-fn building(c: &mut Canvas, x: i32, w: i32, h: i32, roof: i32, seed: u32) {
+/// A window pane: where it is and how it looks when somebody is home.
+pub struct Pane(pub i32, pub i32, pub Rgb);
+
+fn building(c: &mut Canvas, at: [i32; 4], seed: u32) -> Vec<Pane> {
+    let [x, w, h, roof] = at;
+    let mut panes = Vec::new();
     let base = HORIZON + 4;
     let top = HORIZON - h;
     let wall = [0x141d3c, 0x1a2547, 0x111935][seed as usize % 3];
@@ -88,22 +126,22 @@ fn building(c: &mut Canvas, x: i32, w: i32, h: i32, roof: i32, seed: u32) {
         };
         c.set(x + i, top - rise, hex(lit));
     }
-    for (row, y) in (top + 4..HORIZON - 4).step_by(6).enumerate() {
-        for (col, i) in (3..w - 3).step_by(5).enumerate() {
+    for (row, y) in (top + 4..HORIZON - 4).step_by(5).enumerate() {
+        for (col, i) in (2..w - 2).step_by(4).enumerate() {
             let s = speck(col as i32, row as i32, seed + 80);
-            if s < 0.5 {
-                let tone = [0xffd27a, 0xffb454, 0xffe9b8, 0xe08a48][(s * 8.0) as usize % 4];
-                c.rect(x + i, y, 2, 3, hex(tone));
-            } else {
-                c.rect(x + i, y, 2, 3, hex(0x0c1228));
-            }
+            let tone = [0xffd27a, 0xffe9b8, 0xffc060][(s * 9.0) as usize % 3];
+            panes.push(Pane(x + i, y, hex(tone)));
+            c.rect(x + i, y, 2, 3, hex(0x0c1228));
         }
     }
+    panes
 }
 
-/// Town roofs, quay lamps and the lighthouse.
-pub fn near() -> Canvas {
+/// Town roofs, quay lamps and the lighthouse, with every window dark. Also the
+/// panes that can be seen, in the order they light up.
+pub fn near() -> (Canvas, Vec<Pane>) {
     let mut c = Canvas::new(256, 88);
+    let mut panes = Vec::new();
     let town: [(i32, i32, i32, i32); 15] = [
         (-4, 20, 24, 1),
         (14, 15, 34, 0),
@@ -122,21 +160,22 @@ pub fn near() -> Canvas {
         (20, 9, 18, 0),
     ];
     for (i, (x, w, h, roof)) in town.iter().enumerate() {
-        building(&mut c, *x, *w, *h, *roof, i as u32);
+        panes.extend(building(&mut c, [*x, *w, *h, *roof], i as u32));
     }
     // Clock tower.
-    c.rect(66, 34, 11, 50, hex(0x1a2547));
-    c.rect(66, 34, 1, 50, hex(0x586ca2));
+    const T: i32 = 5;
+    c.rect(T, 34, 11, 50, hex(0x1a2547));
+    c.rect(T, 34, 1, 50, hex(0x586ca2));
     for i in 0..14 {
         let inset = i * 6 / 14;
-        c.rect(66 + inset, 33 - i, 11 - inset * 2, 1, hex(0x26335c));
-        c.set(66 + inset, 33 - i, hex(0x6f84b8));
+        c.rect(T + inset, 33 - i, 11 - inset * 2, 1, hex(0x26335c));
+        c.set(T + inset, 33 - i, hex(0x6f84b8));
     }
-    c.disc(71.5, 42.0, 3.6, 3.6, hex(0xffe9b8));
-    c.line(71, 42, 71, 40, hex(0x141d3c));
-    c.line(71, 42, 73, 43, hex(0x141d3c));
+    c.disc(T as f32 + 5.5, 42.0, 3.6, 3.6, hex(0xffe9b8));
+    c.line(T + 5, 42, T + 5, 40, hex(0x141d3c));
+    c.line(T + 5, 42, T + 7, 43, hex(0x141d3c));
     for y in [54, 62, 70] {
-        c.rect(70, y, 3, 4, hex(0xffb454));
+        c.rect(T + 4, y, 3, 4, hex(0xffb454));
     }
     // A crane on the working quay.
     c.rect(139, 44, 2, 40, hex(0x26335c));
@@ -195,21 +234,56 @@ pub fn near() -> Canvas {
         c.rect(LAMP_X - 5 + i, LAMP_Y - 5 - i, 11 - i * 2, 1, hex(0xa03c56));
     }
     c.rect(LAMP_X, LAMP_Y - 13, 1, 4, hex(0xb4c2e0));
-    c
+    // A house or a lamp in front hides what is behind it.
+    panes.retain(|p| {
+        let shown = (0..6).filter(|i| c.get(p.0 + i % 2, p.1 + i / 2) == Some(hex(0x0c1228)));
+        (0..239).contains(&p.0) && p.1 < 76 && shown.count() == 6
+    });
+    panes.sort_by_key(|p| (speck(p.0, p.1, 93) * 1e6) as u32);
+    (c, panes)
 }
 
-/// Sky and sea colour for each of 160 lines. `hour` 0 is night, 1 is dawn.
+/// The lamp room with nobody to light it.
+pub fn dark_lamp(c: &mut Canvas) {
+    for y in LAMP_Y - 4..LAMP_Y + 4 {
+        for x in LAMP_X - 4..=LAMP_X + 4 {
+            if c.get(x, y) == Some(hex(0xfff3c8)) {
+                c.set(x, y, hex(0x141d3c));
+            }
+        }
+    }
+}
+
+/// Fog over the town, or a wet night: what the air does to the colors.
+pub fn air(c: Rgb, weather: usize, far: bool) -> Rgb {
+    match (weather, far) {
+        (1, true) => mix(c, hex(0x5a6a90), 0.78),
+        (1, false) => mix(c, hex(0x5a6a90), 0.42),
+        (2, false) => mix(c, hex(0x1a2444), 0.22),
+        _ => c,
+    }
+}
+
+/// Sky and sea colour for each of 160 lines. `hour` 0 is a clear night, 1 is
+/// fog, 2 is rain and 3 is dawn.
 pub fn sky(hour: usize) -> Vec<u16> {
-    let (sky, sea): ([u32; 4], [u32; 2]) = if hour == 0 {
-        (
+    let (sky, sea): ([u32; 4], [u32; 2]) = match hour {
+        0 => (
             [0x070b24, 0x101b48, 0x1e3470, 0x3a5a98],
             [0x1b3264, 0x070d26],
-        )
-    } else {
-        (
+        ),
+        1 => (
+            [0x1a2444, 0x35446c, 0x566790, 0x7486a8],
+            [0x40527c, 0x141c38],
+        ),
+        2 => (
+            [0x0c1228, 0x18223f, 0x283556, 0x3c4c70],
+            [0x1c2a4c, 0x070c1e],
+        ),
+        _ => (
             [0x2a3a78, 0x7a5f98, 0xe08a80, 0xffd08c],
             [0xb87a80, 0x2a3568],
-        )
+        ),
     };
     (0..160)
         .map(|y| {
@@ -248,7 +322,11 @@ pub const WATER: [u32; 4] = [0x0a1638, 0x12234e, 0x2c4a86, 0x7d9cd0];
 pub const FOG_W: usize = 512;
 pub const FOG_H: usize = 128;
 
-/// A fog bank. The left half thins out to nothing, the right half is solid.
+/// Where the bank begins. There is a full screen of clear air before it, so that
+/// a bank just off the map does not show its far side.
+const FOG_EDGE: f32 = 276.0;
+
+/// A fog bank. The left side thins out to nothing, the right side is solid.
 pub fn fog() -> Vec<u8> {
     let mut out = Vec::new();
     for y in 0..FOG_H as i32 {
@@ -258,8 +336,8 @@ pub fn fog() -> Vec<u8> {
                 + noise(fx / 16.0, fy / 8.0, (8, 16), 101) * 0.3
                 + noise(fx / 8.0, fy / 4.0, (16, 32), 102) * 0.15;
             let d = bayer(x, y) - 0.5;
-            if x < 256 {
-                let t = (fx - 204.0) / 52.0 + (n - 0.5) * 1.3;
+            if x < 360 {
+                let t = (fx - FOG_EDGE) / 52.0 + (n - 0.5) * 1.3;
                 if t < 0.25 + (d + 0.5) * 0.55 {
                     out.push(0);
                     continue;
@@ -269,8 +347,4 @@ pub fn fog() -> Vec<u8> {
         }
     }
     out
-}
-
-pub fn fog_palette() -> [u16; 16] {
-    std::array::from_fn(|i| bgr15(mix(hex(0x2c3a5c), hex(0xb4c2dc), i as f32 / 15.0)))
 }

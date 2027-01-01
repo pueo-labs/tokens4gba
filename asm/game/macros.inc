@@ -18,6 +18,8 @@
 .equ TABLE, 320
 .equ MINUTES, 300
 .equ NOWHERE, 255
+.equ FACES, 6                   @ g_face from here on is a passenger
+.equ READING, 200              @ frames the clock waits after you point
 .equ FRAMES, 20                 @ frames in one harbor minute
 
 @ Reasons, causes and verdicts, as in src/game/rules.rs.
@@ -27,6 +29,7 @@
 .equ TAKEN, 3
 .equ RESERVED, 4
 .equ HERE, 5
+.equ UNTRUE, 6
 .equ GO, 0
 .equ DIVERT, 1
 .equ HOLD, 2
@@ -35,6 +38,10 @@
 .equ SPRING, 3
 .equ LAMP, 1
 .equ RAIN, 2
+.equ MAKING, 4
+.equ EBBING, 8
+.equ FOGGY, 2                   @ the song of a night with fog
+.equ STORM, 3                   @ the song that comes with lightning
 
 @ Passenger states.
 .equ WAITING, 1
@@ -50,6 +57,17 @@
 .equ EV_STOPS, 6
 .equ EV_DOCKS, 7
 .equ EV_RELIT, 8
+.equ EV_STAYS, 9
+.equ EV_FULL, 10
+.equ EV_DARK, 11
+.equ EV_LAST, 12
+
+@ Why somebody stays aboard.
+.equ ONLY, 1
+.equ KIND, 2
+.equ KEPT, 3
+.equ ANCHOR, 10                 @ minutes it costs to stop and ask
+.equ LAST_CALL, 270             @ half past twelve
 
 .macro fn name
     .global \name
@@ -71,6 +89,15 @@
     str r12, [r11, #g_\field]
 .endm
 
+@ Every list of colors is stored twice, the second time for a screen with no
+@ light behind it. Moves reg on to that one if it is wanted. Changes r12.
+.macro for_screen reg, bytes
+    ldr r12, [r11, #g_sv_screen]
+    cmp r12, #2
+    ldreq r12, =\bytes
+    addeq \reg, \reg, r12
+.endm
+
 .macro setarg n, reg
     str \reg, [r11, #(g_arg + 4 * \n)]
 .endm
@@ -90,4 +117,20 @@
 .macro say name
     ldr r0, =M_\name
     bl speak
+.endm
+
+@ r4 = request record, r5 = its state, r6 = number. Walks every request.
+.macro each_request
+    gld r4, night
+    add r4, r4, #0x500
+    add r5, r11, #g_seats
+    mov r6, #0
+.endm
+.macro next_request label
+    add r4, r4, #16
+    add r5, r5, #4
+    add r6, r6, #1
+    gld r0, nreq
+    cmp r6, r0
+    blo \label
 .endm

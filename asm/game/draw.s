@@ -1,6 +1,9 @@
 @ Draw the living harbor: tide, ripples, light, fog, ships and markers.
 
 @ The whole picture is rebuilt every frame, so this runs from IWRAM too.
+.equ EDGE_TOP, 2                 @ where bubbles stop when their berth is out of view
+.equ EDGE_LOW, 102
+
 .section .iwram, "ax"
 .balign 4
 
@@ -52,11 +55,13 @@ fn draw_harbor
     movne r0, #0
     cmp r1, #MD_SLIP
     cmpne r1, #MD_PAUSE
+    cmpne r1, #MD_LIST
     moveq r0, #2
     bl panel_sprites
     bl draw_board
     bl draw_marks
     bl draw_ferry
+    bl draw_people
     bl draw_scenery
     pop {r4-r10, lr}
     bx lr
@@ -67,6 +72,7 @@ draw_sea:
     mov r1, #0
     bl night_now
     ldr r1, =d_tides
+    for_screen r1, 160 * 32
     add r1, r1, r0, lsl #5
     ldr r0, =pal_source
     mov r2, #32
@@ -75,6 +81,7 @@ draw_sea:
     mov r0, r0, lsr #3
     and r0, r0, #7
     ldr r1, =d_ripples
+    for_screen r1, 64
     add r1, r1, r0, lsl #3
     ldr r0, =pal_source
     mov r2, #8
@@ -111,12 +118,19 @@ draw_light:
     sub r1, r1, #16
     ldr r2, =S_glow | 0x04000000
     ldr r3, =T_glow | 0x800
+    push {r0, r1}
+    mov r1, #TABLE              @ in fog the blend would eat the tower
+    bl night_now
+    cmp r0, #216
+    pop {r0, r1}
+    ldrlo r3, =T_ring | 0x800
+    ldr r2, =S_glow | 0x04000000
     bl sprite
 9:  pop {lr}
     bx lr
 
 draw_fog:
-    push {r5, lr}
+    push {r5, r10, lr}
     mov r1, #TABLE
     bl night_now
     mov r5, r0
@@ -141,17 +155,22 @@ draw_fog:
     cmp r1, #250
     bichs r0, r0, #0x200        @ clear night: no fog layer at all
     strh r0, [r3]
-    bhs 9f
     subs r2, r1, #196           @ far fog starts beyond the edge of the map
     addgt r1, r1, r2
-    rsb r0, r1, #244
+    ldr r0, =316                @ where the bank begins in its picture
+    subs r0, r0, r1
+    movmi r0, #0
+    gld r1, song                @ how high the sea runs
+    cmp r1, #STORM
+    moveq r10, #2
+    movne r10, #0
     gld r1, frame
     mov r2, r1, lsr #2
     add r2, r2, r4
-    strh r2, [r3, #0x16]
     mov r1, r1, lsr #1
+    mov r3, r4
     bl fog_rows
-9:  pop {r5, lr}
+    pop {r5, r10, lr}
     bx lr
 .ltorg
 
@@ -166,6 +185,8 @@ fn panel_sprites
     cmp r6, #2
     bne 1f
     gld r5, row
+    gld r0, top
+    sub r5, r5, r0
     cmp r5, #3
     bhs 9f
     add r1, r5, r5, lsl #2
@@ -178,11 +199,37 @@ fn panel_sprites
     ldr r2, =S_pointer
     ldr r3, =T_pointer
     bl sprite
+    gld r4, top                 @ more above, or more below
+    cmp r4, #0
+    beq 11f
+    mov r0, #226
+    mov r1, #124
+    ldr r2, =S_arrow
+    ldr r3, =T_arrow
+    bl sprite
+11: gld r0, list_n
+    add r4, r4, #3
+    cmp r4, r0
+    bhs 9f
+    mov r0, #226
+    mov r1, #147
+    ldr r2, =S_arrow
+    ldr r3, =T_arrow + 1
+    bl sprite
     b 9f
 1:  gld r5, face
     cmp r5, #0
     beq 2f
-    sub r5, r5, #1
+    subs r3, r5, #FACES         @ a passenger's own face
+    blt 11f
+    ldr r2, =T_face
+    add r3, r2, r3, lsl #4
+    ldr r2, =S_face
+    mov r0, #6
+    mov r1, #124
+    bl sprite
+    b 2f
+11: sub r5, r5, #1
     gld r0, t_done
     gld r1, frame
     cmp r0, #0
@@ -233,6 +280,11 @@ draw_board:
     sub r5, r5, #2
     mov r0, r7
     bl two_digits
+    mov r0, #38                 @ when the watch ends
+    mov r1, #2
+    ldr r2, =S_until
+    ldr r3, =T_until
+    bl sprite
 
     add r5, r11, #g_seats       @ who is aboard, by reason
     gld r6, night
@@ -256,19 +308,24 @@ draw_board:
 
     mov r1, #0
     bl night_now
-    mov r5, r0
-    gld r0, now
-    add r0, r0, #8
-    gld r1, night
-    ldrb r0, [r1, r0]
-    cmp r0, r5
-    ldr r3, =T_arrow
-    addlo r3, r3, #1
-    add r1, r5, r5, lsl #1
+    add r1, r0, r0, lsl #1
     mov r1, r1, lsr #4          @ thirty pixels for the whole range
-    rsb r1, r1, #29
+    rsb r5, r1, #29
+    mov r1, #TABLE * 3
+    bl night_now
+    ldr r3, =T_arrow
+    tst r0, #EBBING
+    addne r3, r3, #1
+    tst r0, #MAKING | EBBING
+    ldreq r3, =T_slack
+    mov r1, r5
     mov r0, #216
     ldr r2, =S_arrow
+    bl sprite
+    mov r0, #208
+    mov r1, #33
+    ldr r2, =S_tide
+    ldr r3, =T_tide
     bl sprite
     mov r0, #222
     mov r1, #2
@@ -363,7 +420,30 @@ draw_marks:
     add r0, r0, r2              @ side by side
     sub r1, r1, r4
     sub r1, r1, #32
+    mov r12, #0                 @ out of view: wait at the edge, with an arrow
+    cmp r1, #EDGE_TOP
+    movlt r12, #1
+    movlt r1, #EDGE_TOP
+    cmp r1, #EDGE_LOW
+    movgt r12, #2
+    movgt r1, #EDGE_LOW
+    cmp r12, #0
+    beq 31f
+    push {r0, r1}
+    add r0, r0, #4
     gld r2, frame
+    mov r2, r2, lsr #4
+    and r2, r2, #1
+    ldr r3, =T_arrow | 0x400
+    cmp r12, #2
+    addne r1, r1, #17
+    addeq r3, r3, #1
+    subeq r1, r1, #9
+    add r1, r1, r2
+    ldr r2, =S_arrow
+    bl sprite
+    pop {r0, r1}
+31: gld r2, frame
     add r2, r2, r7, lsl #3
     tst r2, #24
     subeq r1, r1, #1
@@ -502,11 +582,15 @@ draw_ferry:
     cmp r0, #0
     beq 2f
     gld r2, next
+    cmp r1, r2                  @ at anchor: she only swings a little
+    ldreq r8, [r11, #g_heading]
+    beq 21f
     bl find_channel
     ldrb r8, [r0, #6]
     cmp r3, #0
     addne r8, r8, #128
     and r8, r8, #255
+21:
     gld r0, leg                 @ progress in 1/4096 of the way
     gld r1, left
     sub r2, r0, r1
@@ -545,6 +629,10 @@ draw_ferry:
     gld r1, mode
     cmp r1, #MD_ROAM
     bne 2f
+    gld r1, node
+    gld r2, next
+    cmp r1, r2
+    beq 2f
     mov r0, r0, lsr #3
     and r0, r0, #7
     add r0, r0, r0, lsl #1
@@ -560,8 +648,17 @@ draw_ferry:
 2:  gst r6, ship_x
     gst r7, ship_y
 
-    gld r0, heading             @ rotation for the sprite hardware
-    bl point
+    gld r0, song                @ rotation for the sprite hardware
+    cmp r0, #STORM
+    gld r0, heading
+    bne 10f
+    gld r1, frame               @ in a storm she rolls and yaws
+    ldr r2, =d_sine
+    and r1, r1, #127
+    mov r1, r1, lsl #2
+    ldrsh r1, [r2, r1]
+    add r0, r0, r1, asr #5
+10: bl point
     ldr r2, =sprites
     strh r0, [r2, #6]
     strh r1, [r2, #14]
@@ -572,12 +669,26 @@ draw_ferry:
     sub r1, r7, #32
     sub r1, r1, r4
     gld r2, frame               @ she rides the swell
-    tst r2, #32
+    gld r3, song
+    cmp r3, #STORM
+    bne 11f
+    ldr r3, =d_sine
+    add r2, r2, r2, lsl #1
+    and r2, r2, #255
+    mov r2, r2, lsl #1
+    ldrsh r2, [r3, r2]
+    add r1, r1, r2, asr #7
+    b 12f
+11: tst r2, #32
     addne r1, r1, #1
-    ldr r2, =S_ferry | 0x03000000
-    cmp r7, #58                 @ under the bridge, not over it
-    ldrhs r3, =T_ferry | 0x800
-    ldrlo r3, =T_ferry | 0xc00
+12: ldr r2, =S_ferry | 0x03000000
+    ldr r3, =T_ferry | 0x800
+    cmp r6, #112                @ under the bridge, not over it
+    bhs 13f
+    sub r12, r7, #28
+    cmp r12, #30
+    addlo r3, r3, #0x400
+13:
     bl sprite
 
     gld r0, heading             @ the lamp on the bow
@@ -616,6 +727,119 @@ draw_ferry:
     bne 3b
     pop {r4-r10, lr}
     bx lr
+
+@ The people: waiting on the quay, walking aboard, and going home.
+draw_people:
+    push {r4-r10, lr}
+    gld r5, night
+    add r5, r5, #0x500
+    mov r6, #0
+    mov r10, #0                 @ how many wait at each berth, a nibble each
+1:  add r0, r11, #g_walk & 0xff
+    add r0, r0, #g_walk & 0xff00
+    add r0, r0, r6, lsl #2
+    ldr r9, [r0]
+    cmp r9, #0
+    bne 4f
+    add r0, r11, #g_seats
+    ldr r0, [r0, r6, lsl #2]
+    cmp r0, #WAITING
+    bne 8f
+    ldrb r0, [r5]
+    bl spot
+    mov r0, r0, lsl #2
+    mov r2, r10, lsr r0
+    and r2, r2, #15
+    mov r3, #1
+    add r10, r10, r3, lsl r0
+    ldrb r7, [r1]
+    ldrb r8, [r1, #1]
+    ldrsb r3, [r1, #2]
+    mla r7, r3, r2, r7
+    gld r0, frame               @ a wave now and then, and often when it is late
+    add r0, r0, r6, lsl #5
+    ldrh r2, [r5, #8]
+    gld r3, now
+    sub r2, r2, r3
+    cmp r2, #30
+    movlt r2, #0x40
+    movge r2, #0xc0
+    and r3, r0, r2
+    cmp r3, r2
+    movne r3, #0
+    bne 7f
+    mov r3, r0, lsr #3
+    and r3, r3, #1
+    b 7f
+
+4:  and r0, r9, #255            @ walking: kind, step, berth
+    mov r2, r9, lsl #16
+    mov r2, r2, lsr #24
+    add r2, r2, #2
+    cmp r0, #1                  @ 64 steps to board, 128 to get home
+    moveq r3, #64
+    movne r3, #128
+    cmp r2, r3
+    add r3, r11, #g_walk & 0xff
+    add r3, r3, #g_walk & 0xff00
+    movhs r9, #0
+    strhs r9, [r3, r6, lsl #2]
+    bhs 8f
+    bic r9, r9, #0xff00
+    orr r9, r9, r2, lsl #8
+    str r9, [r3, r6, lsl #2]
+    mov r12, r2
+    push {r0}
+    mov r0, r9, lsr #16
+    bl spot
+    ldr r2, =d_at
+    add r2, r2, r0, lsl #1
+    pop {r0}
+    cmp r0, #1
+    beq 5f
+    cmp r12, #64
+    subhs r12, r12, #64         @ from the quay to the door
+    addhs r2, r1, #3
+    bhs 6f
+    rsb r12, r12, #64           @ from the ferry to the quay
+    b 6f
+5:
+6:  ldrb r7, [r1]               @ r12 64ths of the way from spot r1 to spot r2
+    ldrb r8, [r1, #1]
+    ldrb r0, [r2]
+    ldrb r3, [r2, #1]
+    sub r0, r0, r7
+    sub r3, r3, r8
+    mul r0, r12, r0
+    mul r3, r12, r3
+    add r7, r7, r0, asr #6
+    add r8, r8, r3, asr #6
+    gld r3, frame
+    mov r3, r3, lsr #3
+    and r3, r3, #1
+    add r3, r3, #2
+7:  ldrb r0, [r5, #5]
+    add r3, r3, r0, lsl #2
+    ldr r2, =T_figure | 0x800
+    add r3, r2, r3, lsl #1
+    sub r0, r7, #4
+    sub r1, r8, #15
+    sub r1, r1, r4
+    ldr r2, =S_figure
+    bl sprite
+8:  add r5, r5, #16
+    add r6, r6, #1
+    cmp r6, #10
+    blo 1b
+    pop {r4-r10, lr}
+    bx lr
+
+@ r0 = berth. Returns r1 = where its people stand.
+spot:
+    ldr r1, =d_spots
+    add r1, r1, r0, lsl #3
+    bx lr
+.ltorg
 
 @ r0 = angle. Returns r0 = cosine and r1 = sine, 256 to one.
 point:
@@ -695,50 +919,155 @@ draw_scenery:
     add r5, r5, #1
     b 4b
 
-5:  mov r1, #TABLE * 3
+5:  bl draw_flood
+    gld r0, song                @ a horn far out, while there is fog
+    cmp r0, #FOGGY
+    ldreq r0, [r11, #g_frame]
+    ldreq r1, =0x3ff
+    andeq r0, r0, r1
+    ldreq r1, =0x180
+    cmpeq r0, r1
+    bne 51f
+    mov r0, #SND_horn
+    mov r2, #30
+    bl play_far
+51:
+    mov r1, #TABLE * 3
     bl night_now
     tst r0, #RAIN
     beq 9f
+    mov r0, #120
+    bl rain
+    gld r0, song
+    cmp r0, #STORM
+    bleq lightning
+9:  pop {r4-r8, lr}
+    bx lr
+
+@ Rain over the top r0 lines. In a storm it is thicker and drives harder.
+fn rain
+    push {r4-r8, lr}
+    mov r7, r0
+    gld r8, song
+    cmp r8, #STORM
+    movne r6, #22
+    moveq r6, #40
     mov r5, #0
-6:  gld r2, frame
+1:  gld r2, frame
     mov r0, #53
     mul r0, r5, r0
     sub r0, r0, r2, lsl #1
+    cmp r8, #STORM
+    subeq r0, r0, r2, lsl #1
     and r0, r0, #255
     mov r1, #97
     mul r1, r5, r1
     add r1, r1, r2, lsl #2
     add r1, r1, r2
+    cmp r8, #STORM
+    addeq r1, r1, r2, lsl #1
     and r1, r1, #127
     sub r1, r1, #8
+    cmp r1, r7
+    bge 2f
     ldr r2, =S_rain
     ldr r3, =T_rain | 0x800
-    bl sprite
-    add r5, r5, #1
-    cmp r5, #22
-    blo 6b
-    @ Lightning lifts the picture by a third at most, and fades slowly.
-    gld r0, flash
+    cmp r8, #STORM
+    bne 3f
+    tst r5, #1
+    ldrne r2, =S_sheet
+    ldrne r3, =T_sheet | 0x800
+3:  bl sprite
+2:  add r5, r5, #1
+    cmp r5, r6
+    blo 1b
+    pop {r4-r8, lr}
+    bx lr
+
+@ A strike is one flash, or two a third of a second apart. Strikes are at least
+@ four seconds apart, so there are never three flashes in one second.
+lightning:
+    push {r4, lr}
+    gld r0, flash               @ let the last one fade
     cmp r0, #0
-    beq 7f
     gld r1, frame
-    tst r1, #3
+    beq 1f
+    tst r1, #1
     subeq r0, r0, #1
     gst r0, flash
-    b 9f
-7:  gld r0, song
-    cmp r0, #3
+1:  gld r4, strike
+    subs r4, r4, #1
+    bmi 3f                      @ the first strike waits for its turn too
+    gst r4, strike
+    ldr r0, =280                @ the second flash of a double strike
+    cmp r4, r0
+    gld r0, seed
+    tsteq r0, #0x100
+    beq 9f
+    ldr r0, =280
+    cmp r4, r0
+    beq 2f
+    cmp r4, #0
     bne 9f
-    gld r0, frame
-    ldr r1, =0x3ff
+    gld r0, seed                @ and when will the next one be?
+    mov r0, r0, lsr #4
+    ldr r1, =0x1ff
     and r0, r0, r1
-    ldr r1, =0x2f0
-    cmp r0, r1
-    bne 9f
-    gset flash, 5
+    add r0, r0, #300
+    gst r0, strike
     sfx thunder
-9:  pop {r4-r8, lr}
+2:  gld r0, sv_flash
+    cmp r0, #0
+    moveq r0, #8
+    movne r0, #2
+    gst r0, flash
+    b 9f
+3:  gset strike, 300
+9:  pop {r4, lr}
+    bx lr
+
+@ On a spring tide the sea stands over the planks. Only the lamp is above it.
+draw_flood:
+    push {r4-r6, lr}
+    mov r1, #0
+    bl night_now
+    cmp r0, #SPRING * 32
+    blo 9f
+    ldr r1, =d_tides            @ these sprites wear the water's own colors
+    for_screen r1, 160 * 32
+    add r1, r1, r0, lsl #5
+    ldr r0, =pal_source + 0x200 + 7 * 32
+    mov r2, #32
+    bl copy
+    gld r0, sv_screen
+    cmp r0, #2
+    ldrne r1, =0x5ed0           @ foam and wet light
+    ldreq r1, =0x7bda
+    ldr r0, =pal_source + 0x200 + 7 * 32
+    strh r1, [r0, #2]
+    ldr r1, =0x7bde
+    strh r1, [r0, #4]
+    ldr r5, =flood_at
+    mov r6, #0
+1:  ldrb r0, [r5], #1
+    ldrb r1, [r5], #1
+    sub r1, r1, r4
+    gld r3, frame
+    mov r3, r3, lsr #4
+    and r3, r3, #1
+    add r3, r3, r6, lsl #1
+    ldr r2, =T_flood | 0x800
+    add r3, r2, r3, lsl #2
+    ldr r2, =S_flood
+    bl sprite
+    add r6, r6, #1
+    cmp r6, #3
+    blo 1b
+9:  pop {r4-r6, lr}
     bx lr
 .ltorg
+flood_at:                       @ quay, upper quay and marsh
+    .byte 44, 92, 44, 82, 36, 162
+    .balign 4
 
 .text

@@ -13,6 +13,7 @@ fn speak
     mov r0, r4
     bl expand
     b 4f
+.global speak_buffer
 speak_buffer:                   @ show words_buf, which ends at r1
     push {r4-r8, lr}
     push {r1}
@@ -83,6 +84,8 @@ fn blank_text
     addeq r1, r1, r2
     ldr r2, =4800
     bl copy
+    mov r0, #0                  @ nothing to scroll unless a list says so
+    gst r0, list_n
     mov r0, #1
     gst r0, t_dirty
     gst r0, t_done

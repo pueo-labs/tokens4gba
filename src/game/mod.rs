@@ -5,12 +5,14 @@
 //! None of this code runs on the handheld.
 
 pub mod art;
+pub mod bright;
 pub mod build;
 pub mod font;
 pub mod layout;
 pub mod music;
 pub mod nights;
 pub mod paint;
+pub mod people;
 pub mod robot;
 pub mod rules;
 pub mod save;

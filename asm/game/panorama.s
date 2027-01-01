@@ -9,32 +9,42 @@ pan_start:
     ldr r1, =d_pan_tiles
     ldr r2, =N_pan_tiles
     bl copy
+    bl breathe
     ldr r0, =VRAM + 0x8000
     ldr r1, =d_water_tiles
     ldr r2, =N_water_tiles
     bl copy
+    bl breathe
     ldr r0, =VRAM + 0xb000
     ldr r1, =d_water_map
     mov r2, #0x800
     bl copy
+    bl breathe
     ldr r0, =VRAM + 0xe800
     ldr r1, =d_pan_near
     mov r2, #0x800
     bl copy
+    bl breathe
     ldr r0, =VRAM + 0xf000
     ldr r1, =d_pan_far
+    gld r2, weather
+    cmp r2, #0
+    ldrne r1, =d_pan_far_gray
     mov r2, #0x800
     bl copy
-    ldr r0, =pal_source + 32
-    ldr r1, =d_pan_pal
-    mov r2, #(8 * 32)
-    bl copy
-    ldr r0, =pal_source + 13 * 32
-    ldr r1, =d_water_pal
-    mov r2, #16
-    bl copy
-    mov r0, #0
-    bl sky_mix
+    bl breathe
+    mov r0, #0                  @ put the lights on for everyone who got home
+    gst r0, windows
+    bl count_home
+    gst r0, windows_to
+1:  bl next_window
+    cmp r0, #0
+    bne 1b
+    gld r0, dark
+    cmp r0, #0
+    ldrne r0, =WINDOWS
+    blne change_tiles
+    bl pan_colors
     display 0x08, 0x1c0c        @ panel and beam
     display 0x0a, 0x1609        @ water
     display 0x0c, 0x1d02        @ town
@@ -68,13 +78,93 @@ pan_start:
     pop {r4, lr}
     bx lr
 
+pan_colors:
+    push {r4, lr}
+    gld r4, weather
+    ldr r1, =d_pan_pal
+    for_screen r1, 3 * 256
+    add r1, r1, r4, lsl #8
+    ldr r0, =pal_source + 32
+    mov r2, #(8 * 32)
+    bl copy
+    ldr r0, =pal_source + 13 * 32
+    ldr r1, =d_water_pal
+    for_screen r1, 32
+    mov r2, #32
+    bl copy
+    mov r0, #0
+    bl sky_mix
+    pop {r4, lr}
+    bx lr
+
+@ How many people have been brought ashore, as windows. Returns r0.
+count_home:
+    add r1, r11, #g_sv_lit & 0xff
+    add r1, r1, #g_sv_lit & 0xff00
+    gld r0, sv_extra
+    mov r2, #8
+1:  ldr r3, [r1], #4
+2:  movs r3, r3, lsr #1
+    adc r0, r0, #0
+    bne 2b
+    subs r2, r2, #1
+    bne 1b
+    ldr r1, =WINDOWS
+    cmp r0, r1
+    movhi r0, r1
+    bx lr
+
+@ Light the next window if somebody is home who was not. Returns r0 = 1 if so.
+next_window:
+    gld r0, windows
+    gld r1, windows_to
+    cmp r0, r1
+    movhs r0, #0
+    bxhs lr
+    add r1, r0, #1
+    gst r1, windows
+    push {lr}
+    bl change_tiles
+    mov r0, #1
+    pop {lr}
+    bx lr
+
+@ Make one set of changes to the town's tiles. r0 = set.
+change_tiles:
+    push {r4, lr}
+    ldr r1, =d_window_at
+    add r1, r1, r0, lsl #1
+    ldrh r2, [r1]
+    ldrh r3, [r1, #2]
+    sub r3, r3, r2
+    ldr r1, =d_window_ops
+    add r2, r2, r2, lsl #1
+    add r1, r1, r2, lsl #1
+1:  ldrh r0, [r1], #2
+    mov r0, r0, lsl #1
+    add r0, r0, #VRAM
+    ldrh r2, [r1], #2
+    ldrh r4, [r0]
+    bic r4, r4, r2
+    ldrh r2, [r1], #2
+    orr r4, r4, r2
+    strh r4, [r0]
+    subs r3, r3, #1
+    bne 1b
+    pop {r4, lr}
+    bx lr
+
 @ Blend the night sky toward dawn. r0 = 0 to 16.
 sky_mix:
     push {r4-r9, lr}
     mov r9, r0
     ldr r4, =d_sky
+    for_screen r4, 4 * 320
     ldr r5, =sky_now
-    add r6, r4, #320
+    add r6, r4, #960
+    gld r0, weather
+    add r0, r0, r0, lsl #2
+    add r4, r4, r0, lsl #6
     mov r7, #160
     ldr r8, =0x7c1f
 1:  ldrh r0, [r4], #2
@@ -101,6 +191,10 @@ sky_mix:
 @ Turn the beam, move the water and the mirror.
 pan_frame:
     push {r4-r8, lr}
+    gld r0, weather
+    cmp r0, #2
+    moveq r0, #108              @ it rains as far down as the panel
+    bleq rain
     bl panel_step
     gld r0, frame
     bl mirror_rows
@@ -118,32 +212,43 @@ pan_frame:
     add r0, r0, #64
     and r0, r0, #255
     mov r0, r0, lsl #1
-    ldrsh r4, [r1, r0]          @ how far sideways the beam points
-    ldr r5, =420
-    mul r5, r4, r5
-    mov r5, r5, asr #8
+    ldrsh r5, [r1, r0]          @ how far sideways the beam points
     bl back_window
     mov r6, #0
+    gld r0, dark
+    cmp r0, #0
+    movne r5, #0
+    movs r0, r5
+    rsbmi r0, r0, #0            @ it is faint when it points at you or away
+    add r0, r0, r0, lsl #1
+    add r0, r0, #64
+    mov r0, r0, lsr #7          @ 0 to 6 sixteenths
+    rsb r1, r0, #18
+    cmp r1, #16
+    movhi r1, #16
+    orr r0, r0, r1, lsl #8
+    ldr r1, =io_copy
+    strh r0, [r1, #0x52]
+    cmp r0, #0x1000
+    bhi 1f
+    tst r0, #15
+    moveq r5, #0
 1:  subs r1, r6, #30
     rsbmi r1, r1, #0
-    mul r2, r1, r1              @ the far end is round
     add r1, r1, r1, lsl #2      @ five pixels out for each line up or down
     cmp r5, #0
-    subge r2, r5, r2, asr #4
-    addlt r2, r5, r2, asr #4
-    movge r0, #204
-    addge r0, r0, r1
-    addge r1, r2, #204
+    mov r0, #0
+    beq 11f
     rsblt r1, r1, #204
-    addlt r0, r2, #204
-    cmp r0, #0
     movlt r0, #0
-    cmp r1, #240
+    addgt r0, r1, #204
     movgt r1, #240
+    cmp r1, #0
+    movlt r1, #0
     cmp r0, r1
     movge r0, #0
     orrlt r0, r1, r0, lsl #8
-    strh r0, [r12], #2
+11: strh r0, [r12], #2
     add r6, r6, #1
     cmp r6, #80
     blo 1b
@@ -153,6 +258,9 @@ pan_frame:
     cmp r6, #162
     blo 2b
     @ The lamp flares as it swings past the viewer.
+    gld r0, dark
+    cmp r0, #0
+    bne 3f
     gld r0, beam
     sub r0, r0, #40
     cmp r0, #48
@@ -201,9 +309,12 @@ pan_ferry:
     add r3, r3, r6, lsl #4
     and r3, r3, #48
     mov r3, r3, lsr #4
-    ldr r12, =T_puff | 0x800
-    add r3, r3, r12
-    ldr r2, =S_puff
+    add r3, r3, r3
+    ldr r12, =T_smoke | 0x800
+    add r3, r12, r3, lsl #1
+    sub r0, r0, #4
+    sub r1, r1, #4
+    ldr r2, =S_smoke
     bl sprite
     add r6, r6, #1
     cmp r6, #4
@@ -214,6 +325,9 @@ pan_ferry:
 @ Title: the sign drops in, the ferry crosses, START opens the menu.
 title_start:
     push {lr}
+    mov r0, #0
+    gst r0, weather
+    gst r0, dark
     bl pan_start
     mov r0, #0
     bl play_song
@@ -292,15 +406,23 @@ title_keys:
     push {r4, lr}
     gld r4, new
     gld r0, page
-    cmp r0, #1
-    beq 2f
-    bhi 5f
+    ldr r1, =title_pages
+    ldr r0, [r1, r0, lsl #2]
+    mov lr, pc
+    bx r0
+    pop {r4, lr}
+    bx lr
+title_pages:
+    .word page_start, page_menu, page_over, page_damaged, page_screen
+
+@ r4 = new keys in each page below.
+page_start:
     tst r4, #KEY_START | KEY_A
-    beq 9f
+    bxeq lr
+    push {lr}
     sfx yes
     mov r0, #40
     bl panel_to
-    gset page, 1
     gld r0, sv_night
     ldr r1, =NIGHTS - 1
     cmp r0, r1
@@ -315,54 +437,120 @@ title_keys:
     gset row, 3
     say DAMAGED
     b 9f
-1:  bl title_menu
-    b 9f
+1:  bl settle
+9:  pop {lr}
+    bx lr
 
-2:  tst r4, #KEY_B              @ the main menu
+@ To the menu, by way of the one question a new player is asked.
+settle:
+    push {lr}
+    mov r0, #0
+    gst r0, row
+    gst r0, top
+    gld r0, sv_screen
+    cmp r0, #0
+    bne 1f
+    gset page, 4
+    gset row, 1
+    gset sv_screen, 1
+    say ASK_SCREEN
+    gset t_speed, 255
+    b 9f
+1:  gset page, 1
+    bl title_menu
+9:  pop {lr}
+    bx lr
+
+page_damaged:
+    tst r4, #KEY_A | KEY_START
+    bne settle
+    bx lr
+
+@ The picture changes as you move, so you choose with your eyes.
+page_screen:
+    push {lr}
+    mov r0, #3
+    bl move_row
+    gld r0, row
+    cmp r0, #0
+    moveq r0, #1
+    gst r0, row
+    gld r1, sv_screen
+    cmp r0, r1
+    blne switch_screen
+    tst r4, #KEY_A | KEY_START
+    beq 9f
+    sfx yes
+    bl save_store
+    bl settle
+9:  pop {lr}
+    bx lr
+
+page_menu:
+    push {r5, r6, lr}
+    tst r4, #KEY_B
     beq 3f
     sfx no
     bl hide_panel
     mov r0, #0
     gst r0, page
     b 9f
-3:  gld r0, sv_carried
-    cmp r0, #0
-    moveq r0, #1
-    movne r0, #3
+3:  gld r6, top
+    gld r0, list_n
     bl move_row
-    gld r0, row
+    bl scroll_rows_to
     cmp r0, #0
-    bne 4f
-    mov r1, #0                  @ choose an open night with left and right
+    blne title_menu
+    gld r0, row                 @ which line of the whole menu is this?
+    ldr r1, =d_menu_new
+    gld r2, sv_carried
+    cmp r2, #0
+    addne r1, r1, #8
+    ldrb r5, [r1, r0]
+    mov r1, #0                  @ change it with left and right
     tst r4, #KEY_RIGHT
     movne r1, #1
     tst r4, #KEY_LEFT
     mvnne r1, #0
+    cmp r5, #ROW_SCREEN
+    blo 4f
+    tst r4, #KEY_A | KEY_START
+    movne r1, #1
     cmp r1, #0
-    beq 4f
+    beq 9f
+    sfx tick
+    mov r0, r5
+    bl change_setting
+    bl title_menu
+    b 9f
+4:  cmp r1, #0
+    beq 5f
+    cmp r5, #ROW_WATCH
+    bne 5f
     gld r0, night_no
     adds r0, r0, r1
-    bmi 4f
+    bmi 9f
     gld r1, sv_night
     cmp r0, r1
-    bhi 4f
+    bhi 9f
     cmp r0, #NIGHTS
-    bhs 4f
+    bhs 9f
     gst r0, night_no
     sfx tick
     bl title_menu
     b 9f
-4:  tst r4, #KEY_A | KEY_START
+5:  tst r4, #KEY_A | KEY_START
     beq 9f
-    gld r0, row
-    cmp r0, #1
+    cmp r5, #ROW_OVER
     beq 6f
     bhi 7f
     mov r0, #0
     gst r0, open
-    b begin
+    b 8f
 6:  gset page, 2
     gset row, 1
+    mov r0, #0
+    gst r0, top
     say OVER
     gset t_speed, 255
     b 9f
@@ -374,69 +562,173 @@ title_keys:
     gld r0, sv_open
     add r0, r0, #NIGHTS
     gst r0, night_no
-begin:
-    sfx yes
+8:  sfx yes
     mov r0, #SC_BRIEF
     bl go_scene
     b 9f
 71: sfx no
-    b 9f
+9:  pop {r5, r6, lr}
+    bx lr
 
-5:  cmp r0, #3
-    beq 52f
-    mov r0, #3                  @ start over? row 1 is no, row 2 is yes
+page_over:                      @ start over? row 1 is no, row 2 is yes
+    push {lr}
+    bl no_or_yes
+    cmp r0, #0
+    beq 9f
+    cmp r0, #2
+    bne 1f
+    bl save_clear
+    mov r0, #0
+    gst r0, night_no
+1:  bl settle
+9:  pop {lr}
+    bx lr
+
+@ A page with a question on row 0. Returns r0 = 0 for nothing yet, 1 for no and
+@ 2 for yes. r4 = new keys.
+fn no_or_yes
+    push {lr}
+    mov r0, #3
     bl move_row
     gld r0, row
     cmp r0, #0
     moveq r0, #1
     gst r0, row
     tst r4, #KEY_B
-    bne 51f
+    movne r0, #1
+    bne 1f
     tst r4, #KEY_A | KEY_START
+    moveq r0, #0
     beq 9f
-    gld r0, row
-    cmp r0, #2
-    bne 51f
-    bl save_clear
-    mov r0, #0
-    gst r0, night_no
-51: sfx yes
-    mov r0, #0
-    gst r0, row
-    gset page, 1
-    bl title_menu
-    b 9f
-52: tst r4, #KEY_A | KEY_START
-    bne 51b
-9:  pop {r4, lr}
+1:  push {r0}
+    sfx yes
+    pop {r0}
+9:  pop {lr}
     bx lr
 
-title_menu:
+@ r0 = ROW_SCREEN or ROW_FLASH: the other choice, at once and for good.
+fn change_setting
     push {lr}
-    gld r0, sv_carried
-    cmp r0, #0
+    cmp r0, #ROW_SCREEN
     bne 1f
-    ldr r0, =M_MENU_NEW
-    b 3f
-1:  gld r0, night_no
+    bl switch_screen
+    b 2f
+1:  gld r0, sv_flash
+    eor r0, r0, #1
+    gst r0, sv_flash
+2:  bl save_store
+    pop {lr}
+    bx lr
+
+@ r0 = ROW_SCREEN or ROW_FLASH. Returns r0 = the message that shows it.
+fn setting_line
+    cmp r0, #ROW_SCREEN
+    ldrne r0, =M_FLASH
+    ldrne r1, [r11, #g_sv_flash]
+    ldreq r0, =M_SCREEN1 - 1
+    ldreq r1, [r11, #g_sv_screen]
+    add r0, r0, r1
+    bx lr
+
+.equ ROW_WATCH, 0
+.equ ROW_OVER, 1
+.equ ROW_OPEN, 2
+.equ ROW_SCREEN, 3
+.equ ROW_FLASH, 4
+d_menu_new:                     @ lines before anybody has been carried, and after
+    .byte 0, 3, 4, 0, 0, 0, 0, 0
+    .byte 0, 2, 3, 4, 1, 0, 0, 0
+    .balign 4
+
+title_menu:
+    push {r4-r6, lr}
+    gld r0, night_no
+    cmp r0, #NIGHTS
+    movhs r0, #0
+    mov r4, r0
     bl night_at
     ldr r1, =1444
     ldrh r1, [r0, r1]
     setarg 0, r1
+    add r1, r11, #g_sv_stars & 0xff
+    add r1, r1, #g_sv_stars & 0xff00
+    ldr r1, [r1, r4, lsl #2]
+    ldr r0, =M_STARS
+    add r0, r0, r1
+    setarg 1, r0
     gld r0, sv_open
     add r0, r0, #1
     setarg 2, r0
     gld r0, sv_best
     setarg 3, r0
-    gld r0, sv_done
+    gld r4, sv_carried
+    cmp r4, #0
+    ldr r5, =d_menu_new
+    addne r5, r5, #8
+    moveq r6, #3
+    movne r6, #5
+    add r3, r11, #g_list & 0xff
+    add r3, r3, #g_list & 0xff00
+1:  ldrb r0, [r5], #1
+    cmp r0, #ROW_SCREEN
+    blo 2f
+    push {r3}
+    bl setting_line
+    pop {r3}
+    b 3f
+2:  cmp r0, #ROW_OVER
+    ldreq r0, =M_MENU_OVER
+    beq 3f
+    bhi 4f
+    cmp r4, #0
+    ldreq r0, =M_MENU_NEW
+    ldrne r0, =M_MENU
+    b 3f
+4:  gld r0, sv_done
     cmp r0, #0
     ldreq r0, =M_OPEN_SHUT
     ldrne r0, =M_OPEN_MENU
-    setarg 1, r0
-    ldr r0, =M_MENU
-3:  bl speak
+3:  str r0, [r3], #4
+    subs r6, r6, #1
+    bne 1b
+    cmp r4, #0
+    moveq r0, #3
+    movne r0, #5
+    bl show_menu
+    pop {r4-r6, lr}
+    bx lr
+
+@ Show three rows of a menu from g_top on. r0 = rows, and g_list holds their
+@ messages.
+fn show_menu
+    push {r4-r8, lr}
+    mov r8, r0
+    mov r0, #0
+    gst r0, face
+    ldr r1, =words_buf
+    gld r4, top
+    add r5, r4, #3
+    cmp r5, r8
+    movhi r5, r8
+1:  mov r0, #32
+    strb r0, [r1], #1
+    strb r0, [r1], #1
+    mov r7, #1
+    add r0, r11, #g_list & 0xff
+    add r0, r0, #g_list & 0xff00
+    ldr r0, [r0, r4, lsl #2]
+    push {r4, r5}
+    bl expand
+    pop {r4, r5}
+    mov r0, #10
+    strb r0, [r1], #1
+    add r4, r4, #1
+    cmp r4, r5
+    blo 1b
+    bl speak_buffer
+    gst r8, list_n
     gset t_speed, 255
-    pop {lr}
+    pop {r4-r8, lr}
     bx lr
 
 @ r0 = night number. Returns its table.
@@ -470,12 +762,16 @@ fn move_row
 @ Briefing: the night's name, then Wren's pages.
 brief_start:
     push {lr}
-    bl pan_start
-    mov r0, #40
-    bl panel_to
     gld r0, night_no
     bl night_at
     gst r0, night
+    bl look_out
+    and r0, r0, #4
+    gst r0, dark
+    bl pan_start
+    mov r0, #40
+    bl panel_to
+    gld r0, night
     ldr r1, =1444
     ldrh r1, [r0, r1]
     setarg 0, r1
@@ -491,6 +787,15 @@ brief_start:
     mov r0, #0
     bl play_song
     pop {lr}
+    bx lr
+
+@ Tonight's weather over the town. Returns r0 = the night's sky word.
+look_out:
+    gld r0, night
+    ldr r1, =1458
+    ldrh r0, [r0, r1]
+    and r1, r0, #3
+    gst r1, weather
     bx lr
 
 brief_step:
@@ -555,6 +860,10 @@ fn answered
 @ Results: count the points, keep the best card, and save.
 result_start:
     push {r4, r5, lr}
+    bl look_out
+    bl lamp_lit                 @ as she left it
+    eor r0, r0, #1
+    gst r0, dark
     bl pan_start
     mov r0, #40
     bl panel_to
@@ -570,13 +879,13 @@ result_start:
     subs r2, r2, #1
     bne 1b
     gst r5, leg                 @ stars earned tonight
+    bl remember_home
     gld r0, sv_carried
     gld r1, landed
     add r0, r0, r1
     gst r0, sv_carried
     gld r4, night
-    ldr r1, =1450
-    ldrh r1, [r4, r1]
+    mov r1, #0                  @ nothing special to say so far
     gld r0, open
     cmp r0, #0
     beq 3f
@@ -607,27 +916,127 @@ result_start:
     cmp r2, #NIGHTS
     movhs r2, #1
     strhs r2, [r11, #g_sv_done]
-4:  cmp r5, #0
-    bne 5f
-    ldr r1, =1452
-    ldrh r1, [r4, r1]
-5:  setarg 3, r1
+4:
+5:  cmp r5, #0
+    movne r0, #5
+    moveq r0, #4
+    gst r0, face
+    bl card_text
+    bl save_store
+    mov r0, #0
+    bl play_song
+    pop {r4, r5, lr}
+    bx lr
+
+@ Keep who got ashore tonight. Their windows light up while the card is read.
+remember_home:
+    push {r4-r7, lr}
+    mov r7, #0
+    each_request
+1:  ldr r0, [r5]
+    cmp r0, #LANDED
+    moveq r0, #1
+    orreq r7, r7, r0, lsl r6
+    next_request 1b
+    gld r0, open
+    cmp r0, #0
+    bne 2f
+    gld r0, night_no
+    add r1, r11, #g_sv_lit & 0xff
+    add r1, r1, #g_sv_lit & 0xff00
+    ldr r2, [r1, r0, lsl #2]
+    orr r2, r2, r7
+    str r2, [r1, r0, lsl #2]
+    b 3f
+2:  gld r0, sv_extra
+    gld r1, landed
+    add r0, r0, r1
+    cmp r0, #EXTRA_MOST
+    movhi r0, #EXTRA_MOST
+    gst r0, sv_extra
+3:  bl count_home
+    gst r0, windows_to
+    pop {r4-r7, lr}
+    bx lr
+
+@ Write the card from what happened tonight. r1 = a line to end on, or 0 to
+@ choose one. r5 = stars.
+card_text:
+    push {r4-r8, lr}
+    mov r8, r1
     gld r0, landed
     setarg 0, r0
     gld r0, nreq
     setarg 1, r0
     gld r0, points
     setarg 2, r0
-    cmp r5, #0
-    movne r0, #5
-    moveq r0, #4
-    gst r0, face
-    say CARD
-    bl save_store
-    mov r0, #0
-    bl play_song
-    pop {r4, r5, lr}
+    ldr r1, =words_buf
+    mov r7, #1
+    cmp r5, #3                  @ say how far off the next star is
+    ldrhs r0, =M_CARD
+    bhs 9f
+    gld r0, night
+    add r0, r0, r5
+    ldr r2, =1441
+    ldrb r0, [r0, r2]
+    setarg 3, r0
+    ldr r0, =M_CARD_NEXT
+9:  bl expand
+    mov r7, #1
+    cmp r8, #0                  @ the best card in open water
+    movne r0, r8
+    bne 8f
+    gld r0, landed
+    gld r2, nreq
+    cmp r0, r2
+    bne 1f
+    gld r4, night
+    cmp r5, #0                  @ everybody got there
+    ldrne r2, =1450
+    ldrhne r0, [r4, r2]
+    ldreq r0, =M_TOO_LATE
+    b 8f
+1:  mov r8, #0                  @ name who did not
+    push {r1}
+    each_request
+2:  ldr r0, [r5]
+    cmp r0, #LANDED
+    beq 3f
+    cmp r8, #2
+    bhs 3f
+    add r3, r11, #g_arg & 0xff
+    add r3, r3, #g_arg & 0xff00
+    ldrh r0, [r4, #10]
+    ldr r2, [r3]
+    cmp r8, #1                  @ one name is enough for two trips
+    cmpeq r0, r2
+    beq 3f
+    str r0, [r3, r8, lsl #2]
+    add r8, r8, #1
+3:  next_request 2b
+    pop {r1}
+    gld r0, nreq
+    gld r2, landed
+    sub r0, r0, r2
+    subs r0, r0, #2
+    setarg 2, r0
+    movgt r8, #3
+    ldr r0, =M_LEFT - 1
+    add r0, r0, r8
+8:  bl expand
+    bl speak_buffer
+    pop {r4-r8, lr}
     bx lr
+
+@ What Wren says after a card with no star. She knows if the light is back.
+say_again:
+    gld r0, night
+    gld r1, relit
+    cmp r1, #0
+    ldreq r2, =1452
+    ldrne r2, =1456
+    ldrh r0, [r0, r2]
+    b speak
 
 result_step:
     push {r4-r6, lr}
@@ -636,7 +1045,12 @@ result_step:
     gld r0, timer
     add r0, r0, #1
     gst r0, timer
-    gld r5, leg
+    sub r0, r0, #90             @ one window after another, once the stars are up
+    cmp r0, #0
+    blt 11f
+    tst r0, #15
+    bleq next_window
+11: gld r5, leg
     mov r4, #0
 1:  mov r6, r4, lsl #4
     add r6, r6, r4, lsl #3
@@ -680,7 +1094,18 @@ result_step:
     cmp r0, #0
     beq 9f
     sfx yes
-    gld r0, open
+    gld r0, leg                 @ no star: hear what she makes of it first
+    gld r1, page
+    orrs r0, r0, r1
+    bne 7f
+    gld r0, landed
+    gld r1, nreq
+    cmp r0, r1
+    beq 7f
+    gset page, 1
+    bl say_again
+    b 9f
+7:  gld r0, open
     cmp r0, #0
     movne r0, #SC_TITLE
     bne 8f
@@ -702,18 +1127,29 @@ result_step:
 @ The last morning: the sky turns while Wren signs off.
 ending_start:
     push {lr}
+    mov r0, #0
+    gst r0, weather
+    gst r0, dark
     bl pan_start
     mov r0, #4
     bl play_song
     mov r0, #40
     bl panel_to
     gset face, 1
+    bl star_count
+    add r0, r1, r1, lsl #1      @ 5 with no stars, 16 with 22 and more
+    add r0, r0, #30
+    mov r0, r0, lsr #2
+    sub r0, r0, #7
+    cmp r0, #16
+    movhi r0, #16
+    gst r0, dark
     bl ending_page
     pop {lr}
     bx lr
 
-ending_page:
-    push {r4, lr}
+@ Returns r1 = stars on the campaign.
+star_count:
     mov r1, #0
     add r2, r11, #g_sv_stars & 0xff
     add r2, r2, #g_sv_stars & 0xff00
@@ -722,7 +1158,28 @@ ending_page:
     add r1, r1, r0
     subs r3, r3, #1
     bne 1b
+    bx lr
+
+ending_page:
+    push {r4, lr}
+    bl star_count
     setarg 1, r1
+    push {r1}
+    gld r4, sv_extra            @ of the names on the rota, who got there?
+    mov r0, #0
+    gst r0, sv_extra
+    bl count_home
+    gst r4, sv_extra
+    setarg 0, r0
+    mov r4, r0
+    mov r0, #ROTA
+    setarg 2, r0
+    cmp r4, r0
+    ldreq r0, =M_HOME
+    ldrne r0, =M_HOME1
+    ldr r1, =ending_all
+    str r0, [r1]
+    pop {r1}
     gld r4, page
     ldr r0, =M_GOLD
     cmp r1, #22
@@ -731,6 +1188,9 @@ ending_page:
     addlo r0, r0, #1
     ldr r2, =ending_lines
     ldr r1, [r2, r4, lsl #2]
+    cmp r1, #1
+    ldreq r1, =ending_all
+    ldreq r1, [r1]
     cmp r1, #0
     movne r0, r1
     cmp r4, #3
@@ -745,7 +1205,7 @@ ending_page:
 
 .equ END_PAGES, 7
 ending_lines:
-    .word M_END1, M_END2, M_END3, 0, M_CREDIT, M_CREDIT1, M_CREDIT2
+    .word M_END1, 1, M_END3, 0, M_CREDIT, M_CREDIT1, M_CREDIT2
 
 ending_step:
     push {r4, r5, lr}
@@ -755,8 +1215,9 @@ ending_step:
     add r0, r0, #1
     gst r0, timer
     mov r4, r0, lsr #6          @ dawn takes about seventeen seconds
-    cmp r4, #16
-    movhi r4, #16
+    gld r1, dark                @ and is as bright as the work was good
+    cmp r4, r1
+    movhi r4, r1
     tst r0, #63
     bne 1f
     mov r0, r4
@@ -820,4 +1281,5 @@ ending_step:
 .section .ewram, "aw", %nobits
 .balign 4
 sky_now:    .space 324
+ending_all: .space 4
 .text

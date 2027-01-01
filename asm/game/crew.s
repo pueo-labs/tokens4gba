@@ -132,6 +132,72 @@ relax:
     mov r8, #1
     bx lr
 
+@ Is the reason true? r0 = place, r1 = reason. Returns r0 = 1 if somebody
+@ aboard, or somebody waiting there, travels for it. With nobody to speak
+@ for, any reason will do, but not for East Pier.
+fn crew_honest
+    push {r4-r8, lr}
+    mov r7, r0
+    mov r8, r1
+    mov r3, #1
+    each_request
+1:  ldr r0, [r5]
+    cmp r0, #ABOARD
+    beq 2f
+    cmp r0, #WAITING
+    ldrbeq r0, [r4]
+    cmpeq r0, r7
+    bne 3f
+2:  mov r3, #0
+    ldrb r0, [r4, #2]
+    cmp r0, r8
+    moveq r3, #1
+    beq 9f
+3:  next_request 1b
+    cmp r7, #EAST
+    moveq r3, #0
+9:  mov r0, r3
+    pop {r4-r8, lr}
+    bx lr
+
+@ Returns r0 = 1 if somebody waits at East Pier.
+waits_east:
+    push {r4-r6, lr}
+    each_request
+1:  ldr r0, [r5]
+    cmp r0, #WAITING
+    ldrbeq r0, [r4]
+    cmpeq r0, #EAST
+    moveq r0, #1
+    beq 9f
+    next_request 1b
+    mov r0, #0
+9:  pop {r4-r6, lr}
+    bx lr
+
+@ Could somebody with reason r1 land at berth r0 instead? Returns r0 = 0 or 1.
+crew_swaps:
+    ldr r2, =d_serves
+    ldrb r2, [r2, r0]
+    mov r2, r2, lsr r1
+    tst r2, #1
+    moveq r0, #0
+    bxeq lr
+    cmp r0, #EAST               @ East Pier is open to the medic, and to all
+    bne 1f                      @ when the quay floods
+    cmp r1, #0
+    bne 2f
+1:  mov r0, #1
+    bx lr
+2:  push {lr}
+    gld r0, now
+    bl crew_level
+    cmp r0, #SPRING
+    movhs r0, #1
+    movlo r0, #0
+    pop {lr}
+    bx lr
+
 @ The harbor rules. r0 = from, r1 = minute, r2 = to, r3 = reason.
 @ Returns r0 = cause, r1 = arrival or -1, r2 = first step.
 fn crew_check
@@ -143,6 +209,9 @@ fn crew_check
     bne 1f
     cmp r3, #0
     beq 1f
+    bl waits_east               @ or to fetch somebody
+    cmp r0, #0
+    bne 1f
     gld r0, now
     bl crew_level
     cmp r0, #SPRING
@@ -200,15 +269,15 @@ crew_another:
     ldrne r0, [r11, #g_a_start]
     cmpne r4, r0
     beq 2f
-    ldr r0, =d_serves
-    ldrb r0, [r0, r4]
-    gld r3, a_why
-    mov r0, r0, lsr r3
-    tst r0, #1
+    mov r0, r4
+    gld r1, a_why
+    bl crew_swaps
+    cmp r0, #0
     beq 2f
     gld r0, a_start
     gld r1, a_time
     mov r2, r4
+    gld r3, a_why
     bl crew_check
     cmp r0, #CLEAR
     bne 2f
@@ -223,6 +292,32 @@ crew_another:
     pop {r4-r6, lr}
     bx lr
 
+@ What the tide is doing to berth r2, from r0 at minute r1. Returns r0 = 0 for
+@ too little water, 1 for a drowned berth, 2 for no room under the bridge.
+fn tide_why
+    push {r4-r6, lr}
+    mov r4, r0
+    mov r5, r1
+    mov r6, r2
+    mov r3, #1
+    bl crew_route
+    cmn r0, #1
+    movne r0, #1
+    bne 9f
+    cmp r6, #1                  @ the infirmary lies above the bridge
+    moveq r0, #2
+    beq 9f
+    cmp r4, #1
+    movne r0, #0
+    bne 9f
+    mov r0, r5
+    bl crew_level
+    cmp r0, #SPRING
+    movhs r0, #2
+    movlo r0, #0
+9:  pop {r4-r6, lr}
+    bx lr
+
 @ Choose a plan for the order in the asks.
 fn crew_policy
     push {r4-r8, lr}
@@ -233,12 +328,18 @@ fn crew_policy
     gld r0, a_place
     gld r1, a_start
     cmp r0, r1
+    mov r4, #HERE
+    beq 11f
+    gld r1, a_why
+    bl crew_honest
+    cmp r0, #0
     bne 1f
+    mov r4, #UNTRUE
+11: gst r4, p_cause
     gset p_verdict, REFUSE
-    gset p_cause, HERE
     gset p_place, NOWHERE
     b 9f
-1:  mov r0, r1
+1:  gld r0, a_start
     gld r1, a_time
     gld r2, a_place
     gld r3, a_why
@@ -322,6 +423,11 @@ fn crew_validate
     cmp r5, r0
     beq 7f
     gld r0, a_place
+    gld r1, a_why
+    bl crew_honest
+    cmp r0, #0
+    beq 7f
+    gld r0, a_place
     cmp r4, #DIVERT
     bne 1f
     cmp r5, r0                  @ turning needs leave and the same reason
@@ -332,11 +438,10 @@ fn crew_validate
     bne 7f
     cmp r0, #CLEAR
     beq 7f
-    ldr r1, =d_serves
-    ldrb r1, [r1, r5]
-    gld r0, a_why
-    mov r1, r1, lsr r0
-    tst r1, #1
+    mov r0, r5
+    gld r1, a_why
+    bl crew_swaps
+    cmp r0, #0
     beq 7f
     gld r0, a_start             @ and the trouble it names has to be real
     gld r1, a_time

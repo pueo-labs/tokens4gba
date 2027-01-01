@@ -2,9 +2,13 @@
 
 use super::layout::offset;
 
-pub const WORDS: usize = 37;
+pub const WORDS: usize = 48;
+/// Words in a log from before the screen setting and the town windows.
+pub const OLD_WORDS: usize = 37;
+/// Windows lit for people nobody can name: old logs and open water.
+pub const EXTRA_MOST: u32 = 16;
 pub const COPY: usize = 0x100;
-const MARK: u32 = 0x4e46_4431;
+const MARK: u32 = 0x4e46_4432;
 
 /// Check word over the mark and the saved words.
 pub fn check(words: &[u32]) -> u32 {
@@ -36,6 +40,10 @@ impl Save {
         self.0[Self::at(name)] = value;
     }
 
+    pub fn set_word(&mut self, at: usize, value: u32) {
+        self.0[at] = value;
+    }
+
     /// A log that opens on the given night, numbered from zero.
     pub fn at_night(night: u32) -> Self {
         let mut s = Self::default();
@@ -43,14 +51,24 @@ impl Save {
         s.set("sv_night", night);
         s.set("sv_carried", 1);
         s.set("sv_done", u32::from(night >= 8));
+        s.set("sv_screen", 1);
         s
     }
 
     /// Cartridge RAM holding this save in the copy its turn belongs to.
     pub fn image(&self) -> Vec<u8> {
+        self.written(MARK, WORDS)
+    }
+
+    /// The same log as the first version of the cartridge wrote it.
+    pub fn old_image(&self) -> Vec<u8> {
+        self.written(MARK - 1, OLD_WORDS)
+    }
+
+    fn written(&self, mark: u32, count: usize) -> Vec<u8> {
         let mut out = vec![0xff; 0x8000];
-        let mut words = vec![MARK];
-        words.extend(self.0);
+        let mut words = vec![mark];
+        words.extend(&self.0[..count]);
         words.push(check(&words));
         let at = self.get("sv_turn") as usize % 2 * COPY;
         for (i, w) in words.iter().enumerate() {
@@ -66,8 +84,20 @@ impl Save {
                 .chunks(4)
                 .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
                 .collect();
-            let whole = words[0] == MARK && check(&words[..WORDS + 1]) == words[WORDS + 1];
-            whole.then(|| Self(std::array::from_fn(|i| words[i + 1])))
+            let count = match words[0] {
+                MARK => WORDS,
+                m if m == MARK - 1 => OLD_WORDS,
+                _ => return None,
+            };
+            if check(&words[..=count]) != words[count + 1] {
+                return None;
+            }
+            let mut s = Self::default();
+            s.0[..count].copy_from_slice(&words[1..=count]);
+            if count == OLD_WORDS {
+                s.set("sv_extra", s.get("sv_carried").min(EXTRA_MOST));
+            }
+            Some(s)
         };
         [copy(0), copy(1)]
             .into_iter()

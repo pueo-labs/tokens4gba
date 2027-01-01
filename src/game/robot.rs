@@ -116,7 +116,7 @@ pub struct Player<'a> {
 const LIMIT: u64 = 200_000;
 
 impl Player<'_> {
-    fn step(&mut self, pad: u16) {
+    pub fn step(&mut self, pad: u16) {
         self.pads.push(pad);
         self.core.frame(pad);
         (self.watch)(&mut self.core);
@@ -126,7 +126,7 @@ impl Player<'_> {
         field(&self.core, name)
     }
 
-    fn tap(&mut self, pad: u16) {
+    pub fn tap(&mut self, pad: u16) {
         for p in [pad, pad, pad, 0, 0] {
             self.step(p);
         }
@@ -134,10 +134,11 @@ impl Player<'_> {
 
     fn wait_for(&mut self, name: &str, value: u32, pad: u16) -> Result<(), String> {
         for i in 0..4000 {
-            if self.get(name) == value && self.get("fade_dir") == 0 {
+            let there = self.get(name) == value;
+            if there && self.get("fade_dir") == 0 {
                 return Ok(());
             }
-            self.step(if i % 24 < 3 { pad } else { 0 });
+            self.step(if i % 24 < 3 && !there { pad } else { 0 });
         }
         Err(format!(
             "{name} never became {value}, it is {}",
@@ -153,6 +154,10 @@ impl Player<'_> {
         self.tap(emu::START);
         for _ in 0..20 {
             self.step(0);
+        }
+        if self.get("page") == 4 {
+            // A new player is asked about the screen first.
+            self.tap(emu::A);
         }
         self.tap(emu::A);
         self.wait_for("scene", index(&SCENES, "BRIEF"), 0)
@@ -264,7 +269,8 @@ impl Player<'_> {
                 self.tap(emu::A);
                 continue;
             }
-            if mode != index(&MODES, "ROAM") {
+            let heard = self.get("ev_in") == self.get("ev_out");
+            if mode != index(&MODES, "ROAM") || !heard {
                 self.step(0);
                 continue;
             }

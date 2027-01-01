@@ -8,30 +8,28 @@ play_start:
     ldr r1, =d_map_tiles
     ldr r2, =N_map_tiles
     bl copy
+    bl breathe
     ldr r0, =VRAM + 0x8000
     ldr r1, =d_fog_tiles
     ldr r2, =N_fog_tiles
     bl copy
+    bl breathe
     ldr r0, =VRAM + 0xb000
     ldr r1, =d_fog_map
     mov r2, #0x1000
     bl copy
+    bl breathe
     ldr r0, =VRAM + 0xe800
     ldr r1, =d_map_land
     mov r2, #0x800
     bl copy
+    bl breathe
     ldr r0, =VRAM + 0xf000
     ldr r1, =d_map_sea
     mov r2, #0x800
     bl copy
-    ldr r0, =pal_source + 32
-    ldr r1, =d_map_pal
-    mov r2, #(10 * 32)
-    bl copy
-    ldr r0, =pal_source + 13 * 32
-    ldr r1, =d_fog_pal
-    mov r2, #32
-    bl copy
+    bl breathe
+    bl play_colors
     display 0x08, 0x1c0c        @ panel and beam
     display 0x0a, 0x5609        @ fog, two screens wide
     display 0x0c, 0x1d02        @ land and buildings
@@ -54,8 +52,8 @@ play_start:
     str r1, [r0, #4]            @ no sky
     ldr r0, =hd_to
     ldr r1, =0x04000014
-    ldr r2, =0xa2400001
-    mov r3, #2
+    ldr r2, =0xa6600003         @ fog, land and sea, twelve bytes a line
+    mov r3, #12
     stm r0, {r1-r3}
 
     gld r0, night_no
@@ -76,7 +74,7 @@ play_start:
     gst r0, cam
     add r0, r11, #g_wake & 0xff
     add r0, r0, #g_wake & 0xff00
-    mov r1, #24
+    mov r1, #(24 + 10)          @ no wake, and nobody walking
     mov r2, #0
 1:  str r2, [r0], #4
     subs r1, r1, #1
@@ -93,22 +91,27 @@ play_start:
     str r0, [r1]
     mov r0, #40
     bl panel_to
-    ldr r1, =1444
-    ldrh r1, [r4, r1]
-    setarg 0, r1
-    gld r0, open
-    cmp r0, #0
-    gld r1, night_no
-    add r1, r1, #1
-    subne r1, r1, #NIGHTS
-    setarg 1, r1
-    ldreq r0, =M_NIGHT
-    ldrne r0, =M_SHIFT
-    bl speak
-    gset toast, 110
+    mov r0, #0
+    gst r0, toast
+    gst r0, top
     bl draw_harbor
     display 0x00, 0x7f40
     pop {r4, lr}
+    bx lr
+
+play_colors:
+    push {lr}
+    ldr r0, =pal_source + 32
+    ldr r1, =d_map_pal
+    for_screen r1, 10 * 32
+    mov r2, #(10 * 32)
+    bl copy
+    ldr r0, =pal_source + 13 * 32
+    ldr r1, =d_fog_pal
+    for_screen r1, 32
+    mov r2, #32
+    bl copy
+    pop {lr}
     bx lr
 
 play_step:
@@ -127,7 +130,7 @@ play_step:
     bx lr
 
 play_modes:
-    .word roam, slip, think, plan, told, read_log, pause, wind_up
+    .word roam, slip, think, plan, told, read_log, pause, wind_up, people
 .ltorg
 
 @ Speak in the panel for a while without stopping the clock. r0 = message.
@@ -138,33 +141,53 @@ toast:
     pop {lr}
     bx lr
 
+@ Say something the player has to hear. Time waits until they press A.
+announce:
+    push {lr}
+    bl speak
+    gset mode, MD_TOLD
+    pop {lr}
+    bx lr
+
 @ Free play: the clock runs, the radio talks, and you point.
 roam:
     push {r4, r5, lr}
-    gld r0, over
+    gld r0, ev_out              @ hear the radio out before anything moves
+    gld r1, ev_in
+    cmp r0, r1
+    beq 1f
+    bl radio
+    b 9f
+1:  gld r0, over
     cmp r0, #0
     bne 7f
-    gld r0, scroll              @ time waits while you point, and while the
-    cmp r0, #185                @ picture is still coming up
-    gld r0, fade_dir
-    cmpls r0, #0
-    bne 1f
+    gld r0, keys                @ hold R to let time pass, and pass faster
+    tst r0, #KEY_R
+    mov r2, #1
+    beq 11f
+    mov r2, #4
+    mov r0, #0
+    gst r0, scroll
+    gld r1, toast
+    cmp r1, #0
+    gst r0, toast
+    mvnne r0, #0
+    strne r0, [r11, #g_shown]
+11: gld r0, scroll              @ time waits while you point and read
+    gld r1, toast
+    orr r0, r0, r1
+    gld r1, fade_dir
+    orrs r0, r0, r1
+    bne 12f
     gld r0, sub
-    gld r1, keys
-    tst r1, #KEY_R              @ hold R to let time pass faster
-    addeq r0, r0, #1
-    addne r0, r0, #4
+    add r0, r0, r2
     gst r0, sub
     cmp r0, #FRAMES
-    blo 1f
+    blo 12f
     sub r0, r0, #FRAMES
     gst r0, sub
     bl harbor_tick
-1:  bl radio
-    gld r0, mode
-    cmp r0, #MD_ROAM
-    bne 9f
-    gld r4, new
+12: gld r4, new
     gld r0, cursor              @ point at another berth
     ldr r1, =d_near
     add r1, r1, r0, lsl #2
@@ -180,7 +203,7 @@ roam:
     tst r4, #0xf0
     beq 2f
     gst r5, cursor
-    gset scroll, 200
+    gset scroll, READING
     mov r0, #0
     gst r0, toast
     gst r0, card
@@ -192,10 +215,14 @@ roam:
     gld r0, card
     add r0, r0, #1
     gst r0, card
+    gset scroll, READING
     mov r0, #0
     gst r0, toast
 3:  tst r4, #KEY_A
     beq 4f
+    gld r0, toast               @ A clears a message before it opens the slip
+    cmp r0, #0
+    bne 31f
     bl open_slip
     b 9f
 4:  tst r4, #KEY_B
@@ -207,27 +234,28 @@ roam:
     sfx no
     gset face, 1
     ldr r0, =M_HALTS
-    bl toast
+    bl announce
     b 9f
+31: gset toast, 1
+    b 8f
 5:  tst r4, #KEY_SELECT
     beq 6f
-    gset mode, MD_LOG
-    gld r0, log_n
-    gst r0, row
     sfx tick
-    bl show_log
+    bl open_list
     b 9f
 6:  tst r4, #KEY_START
     beq 8f
     gset mode, MD_PAUSE
     mov r0, #0
     gst r0, row
-    gst r0, face
+    gst r0, top
+    gst r0, page
     sfx tick
-    say PAUSED
-    gset t_speed, 255
+    bl pause_menu
     b 9f
 7:  gset mode, MD_DONE
+    mov r0, #SC_RESULT
+    bl go_scene
     b 9f
 8:  bl cards
 9:  pop {r4, r5, lr}
@@ -273,12 +301,15 @@ cards:
     b 2b
 5:  ldrh r0, [r4, #10]
     setarg 0, r0
-    ldrb r0, [r4, #1]
+    ldrh r0, [r4, #14]
     setarg 1, r0
     ldrh r0, [r4, #8]
     setarg 2, r0
     ldrh r0, [r4, #12]
     setarg 3, r0
+    ldrb r0, [r4, #5]
+    add r0, r0, #FACES
+    gst r0, face
     ldr r0, [r5]
     cmp r0, #WAITING
     ldreq r0, =M_WAITS
@@ -318,7 +349,7 @@ fn log_add
     gld r3, log_n
     add r4, r3, #1
     gst r4, log_n
-    and r3, r3, #15
+    and r3, r3, #31
     add r4, r11, #g_log & 0xff
     add r4, r4, #g_log & 0xff00
     add r4, r4, r3, lsl #4
@@ -334,20 +365,11 @@ fn log_add
 radio:
     push {r4-r7, lr}
     gld r0, ev_out
-    gld r1, ev_in
-    cmp r0, r1
-    beq 9f
     and r2, r0, #31
     add r2, r11, r2, lsl #2
     ldr r4, [r2, #g_ev]
     and r5, r4, #255
-    cmp r5, #EV_DIVERTS
-    cmpne r5, #EV_STOPS
-    beq 1f
-    gld r2, toast
-    cmp r2, #62                 @ let the last message be read
-    bhi 9f
-1:  add r0, r0, #1
+    add r0, r0, #1
     gst r0, ev_out
     mov r6, r4, lsl #16
     mov r6, r6, lsr #24         @ first detail
@@ -357,12 +379,13 @@ radio:
     ldr r1, [r1, r5, lsl #2]
     mov lr, pc
     bx r1
-9:  pop {r4-r7, lr}
+    pop {r4-r7, lr}
     bx lr
 
 radio_kinds:
     .word 0, tell_calls, tell_boards, tell_lands, tell_diverts
     .word tell_holds, tell_stops, tell_docks, tell_relit
+    .word tell_stays, tell_full, tell_dark, tell_last
 
 @ r6 = request number. Sets argument 0 to its name. Returns r0 = record.
 who:
@@ -376,29 +399,38 @@ who:
 tell_calls:
     push {lr}
     bl who
-    ldrb r1, [r0]
-    setarg 1, r1
+    ldrb r2, [r0]
+    setarg 1, r2
+    ldr r0, =M_LOG_CALL
+    bl log_add
+    add r0, r11, #g_seats       @ already aboard: the next line says so
+    ldr r0, [r0, r6, lsl #2]
+    cmp r0, #WAITING
+    bne 9f
     sfx calls
     ldr r0, =M_CALLS
-    bl toast
-    pop {lr}
+    bl announce
+9:  pop {lr}
     bx lr
 
 tell_boards:
     push {lr}
     bl who
-    ldrb r1, [r0, #1]
-    setarg 1, r1
+    ldrb r2, [r0, #1]
+    setarg 1, r2
+    ldr r0, =M_LOG_BOARD
+    bl log_add
     ldr r0, =M_BOARDS
-    bl toast
+    bl announce
+    mov r0, #1
+    bl set_off
     pop {lr}
     bx lr
 
 tell_lands:
-    push {lr}
+    push {r4, lr}
     bl who
-    ldrh r1, [r0, #10]
-    setarg 1, r1
+    mov r4, r0
     mov r2, #0
     ldr r0, =M_LOG_LAND
     bl log_add
@@ -406,35 +438,116 @@ tell_lands:
     setarg 1, r1
     gset face, 5
     sfx lands
+    ldrb r0, [r4, #1]           @ another berth, but they were told beforehand
+    gld r1, node
+    cmp r0, r1
+    cmpne r7, #2
+    addhi r7, r7, #1
     ldr r0, =M_LANDS1 - 1
     add r0, r0, r7
-    bl toast
-    pop {lr}
+    bl announce
+    mov r0, #2
+    bl set_off
+    pop {r4, lr}
+    bx lr
+
+@ Passenger r6 starts to walk. r0 = 1 to board, 2 to go home.
+set_off:
+    gld r1, node
+    orr r0, r0, r1, lsl #16
+    add r1, r11, #g_walk & 0xff
+    add r1, r1, #g_walk & 0xff00
+    str r0, [r1, r6, lsl #2]
     bx lr
 
 tell_relit:
     push {lr}
     gset face, 5
     sfx starlit
+    ldr r0, =M_LOG_LIT
+    bl log_add
     ldr r0, =M_RELIT
-    bl toast
+    add r0, r0, r6
+    bl announce
+    pop {lr}
+    bx lr
+
+tell_stays:
+    push {lr}
+    bl who
+    ldrb r2, [r0, #1]
+    cmp r7, #KIND
+    ldreq r2, [r11, #g_node]
+    setarg 1, r2
+    ldrb r2, [r0, #2]
+    ldr r3, =M_WHY
+    add r2, r2, r3
+    setarg 2, r2
+    ldr r0, =M_LOG_STAY
+    bl log_add
+    ldr r0, =M_STAYS1 - 1
+    add r0, r0, r7
+    bl announce
+    pop {lr}
+    bx lr
+
+tell_full:
+    push {lr}
+    bl who
+    ldr r0, =M_LOG_FULL
+    bl log_add
+    ldr r0, =M_FULL
+    bl announce
+    pop {lr}
+    bx lr
+
+tell_dark:
+    push {lr}
+    gset face, 4
+    sfx refuses
+    ldr r0, =M_LOG_DARK
+    bl log_add
+    ldr r0, =M_DARK
+    bl announce
+    pop {lr}
+    bx lr
+
+tell_last:
+    push {lr}
+    sfx calls
+    ldr r0, =M_LAST
+    bl announce
     pop {lr}
     bx lr
 
 tell_docks:
+    push {lr}
+    setarg 0, r6
+    mov r1, r6
+    ldr r0, =M_LOG_DOCK
+    bl log_add
     gld r0, ev_out              @ only worth saying when nothing else happened
     gld r1, ev_in
     cmp r0, r1
-    bxne lr
-    setarg 0, r6
+    bne 9f
     ldr r0, =M_DOCKS
-    b toast
+    bl announce
+9:  pop {lr}
+    bx lr
 
 tell_holds:
-    mov r0, r4, lsr #8
-    setarg 0, r0
-    ldr r0, =M_HOLDS
-    b toast
+    push {lr}
+    gld r0, node
+    gld r1, now
+    gld r2, o_place
+    bl tide_why
+    mov r1, r4, lsr #8
+    setarg 0, r1
+    ldr r1, =M_HOLDS
+    add r0, r0, r1
+    bl announce
+    pop {lr}
+    bx lr
 
 tell_diverts:
     push {lr}
@@ -484,9 +597,16 @@ trouble:
 
 back_to_roam:
     gset mode, MD_ROAM
+    gld r0, left                @ lying idle: time to read before the clock runs
+    gld r1, dest
+    cmp r0, #0
+    cmpeq r1, #NOWHERE
+    moveq r0, #READING
+    streq r0, [r11, #g_scroll]
     mov r0, #0
     gst r0, face
     gst r0, toast
+    gst r0, top
     gst r0, path_n
     mvn r0, #0
     gst r0, shown
@@ -505,9 +625,16 @@ open_slip:
     gset face, 1
     gset mode, MD_TOLD
     sfx no
-    say NO5
+    gld r1, left
+    cmp r1, #0
+    ldreq r0, =M_NO5
+    ldrne r0, =M_NO7
+    bl speak
     b 2f
-1:  bl habit
+1:  gld r0, a_place             @ open on a reason that is true
+    bl crew_reason
+    gst r0, a_why
+    bl habit
     gset mode, MD_SLIP
     gset row, 1
     mov r0, #0
@@ -714,7 +841,7 @@ show_plan:
     gld r1, p_place
     setarg 1, r1
     cmp r5, #RESERVED
-    beq 41f
+    bhs 41f
     cmp r1, #NOWHERE
     ldreq r0, =M_NO1 - 1
     ldrne r0, =M_TRY1 - 1
@@ -724,7 +851,8 @@ show_plan:
     ldr r1, =M_WHY
     add r0, r0, r1
     setarg 1, r0
-    ldr r0, =M_NO4
+    ldr r0, =M_NO1 - 1
+    add r0, r0, r5
     b 8f
 
 1:  sfx yes                     @ go
@@ -751,12 +879,19 @@ show_plan:
     gld r1, p_wait
     add r0, r0, r1
     setarg 3, r0
-    ldr r0, =M_WAIT
+    gld r0, a_start
+    gld r1, a_time
+    gld r2, a_place
+    bl tide_why
+    ldr r1, =M_WAIT
+    add r0, r0, r1
 8:  bl speak
     pop {r4, r5, lr}
     bx lr
 
 ask_trouble:
+    cmp r5, #RESERVED           @ a wrong word is not the berth's fault
+    bxhs lr
     gld r0, a_place
     add r1, r11, #g_sv_trouble & 0xff
     add r1, r1, #g_sv_trouble & 0xff00
@@ -793,7 +928,7 @@ plan:
     bne 3f
     bl show_plan
     b 9f
-3:  sfx yes
+3:  sfx toot                    @ she answers with her whistle
     gld r1, p_place
     ldr r0, =M_LOG_SAIL
     bl log_add
@@ -823,7 +958,12 @@ told:
 read_log:
     push {r4, lr}
     gld r4, new
-    tst r4, #KEY_A | KEY_B | KEY_SELECT | KEY_START
+    tst r4, #KEY_LEFT | KEY_RIGHT
+    beq 11f
+    sfx tick
+    bl open_list
+    b 9f
+11: tst r4, #KEY_A | KEY_B | KEY_SELECT | KEY_START
     beq 1f
     sfx no
     bl back_to_roam
@@ -838,7 +978,7 @@ read_log:
     cmp r2, r1
     movhi r2, r1
     sub r3, r1, r2
-    cmp r3, #13                 @ sixteen lines are kept
+    cmp r3, #29                 @ thirty-two lines are kept
     bgt 9f
     cmp r2, #3
     bge 2f
@@ -851,6 +991,166 @@ read_log:
     sfx tick
     bl show_log
 9:  pop {r4, lr}
+    bx lr
+
+@ Everybody aboard or waiting, the most pressing first.
+open_list:
+    push {r4-r8, lr}
+    gset mode, MD_LIST
+    mov r7, #0
+    gst r7, row
+    gst r7, top
+    each_request
+1:  ldr r0, [r5]
+    cmp r0, #WAITING
+    cmpne r0, #ABOARD
+    bne 4f
+    ldrh r8, [r4, #8]
+    add r1, r11, #g_list & 0xff
+    add r1, r1, #g_list & 0xff00
+    add r1, r1, r7, lsl #2      @ make room from the end
+    mov r3, r7
+2:  cmp r3, #0
+    beq 3f
+    ldr r0, [r1, #-4]
+    gld r2, night
+    add r2, r2, #0x500
+    add r2, r2, r0, lsl #4
+    ldrh r2, [r2, #8]
+    cmp r2, r8
+    bls 3f
+    str r0, [r1], #-4
+    sub r3, r3, #1
+    b 2b
+3:  str r6, [r1]
+    add r7, r7, #1
+4:  next_request 1b
+    gst r7, list_n
+    cmp r7, #0
+    moveq r0, #3                @ no pointer
+    streq r0, [r11, #g_row]
+    bl show_list
+    pop {r4-r8, lr}
+    bx lr
+
+show_list:
+    push {r4-r8, lr}
+    mov r0, #0
+    gst r0, face
+    gld r8, list_n
+    cmp r8, #0
+    bne 1f
+    say LIST_NONE
+    b 9f
+1:  gld r4, top
+    add r5, r4, #3
+    cmp r5, r8
+    movhi r5, r8
+    ldr r1, =words_buf
+    mov r7, #1
+2:  add r2, r11, #g_list & 0xff
+    add r2, r2, #g_list & 0xff00
+    ldr r6, [r2, r4, lsl #2]
+    gld r2, night
+    add r2, r2, #0x500
+    add r2, r2, r6, lsl #4
+    ldrh r0, [r2, #10]
+    setarg 0, r0
+    ldr r3, =M_SHORT
+    ldrb r0, [r2, #1]
+    add r0, r0, r3
+    setarg 1, r0
+    ldrh r0, [r2, #8]
+    setarg 2, r0
+    ldrb r0, [r2]
+    add r0, r0, r3
+    setarg 3, r0
+    add r0, r11, #g_seats
+    ldr r0, [r0, r6, lsl #2]
+    cmp r0, #WAITING
+    ldreq r0, =M_LIST_AT
+    ldrne r0, =M_LIST_ON
+    push {r4, r5}
+    bl expand
+    pop {r4, r5}
+    mov r0, #10
+    strb r0, [r1], #1
+    add r4, r4, #1
+    cmp r4, r5
+    blo 2b
+    bl speak_buffer
+9:  gst r8, list_n
+    gset t_speed, 255
+    pop {r4-r8, lr}
+    bx lr
+
+@ The list. A goes to the berth that matters for the person pointed at.
+people:
+    push {r4, lr}
+    gld r4, new
+    tst r4, #KEY_A
+    beq 2f
+    gld r0, list_n
+    cmp r0, #0
+    beq 1f
+    gld r0, row
+    add r2, r11, #g_list & 0xff
+    add r2, r2, #g_list & 0xff00
+    ldr r0, [r2, r0, lsl #2]
+    add r2, r11, #g_seats
+    ldr r2, [r2, r0, lsl #2]
+    gld r1, night
+    add r1, r1, #0x500
+    add r1, r1, r0, lsl #4
+    cmp r2, #WAITING
+    ldrbeq r0, [r1]
+    ldrbne r0, [r1, #1]
+    gst r0, cursor
+    gset scroll, READING
+    mov r0, #0
+    gst r0, card
+    sfx yes
+    bl back_to_roam
+    b 9f
+1:  sfx no
+    bl back_to_roam
+    b 9f
+2:  tst r4, #KEY_B | KEY_SELECT | KEY_START
+    bne 1b
+    tst r4, #KEY_LEFT | KEY_RIGHT
+    beq 3f
+    sfx tick
+    gset mode, MD_LOG
+    gld r0, log_n
+    gst r0, row
+    mov r0, #0
+    gst r0, top
+    bl show_log
+    b 9f
+3:  gld r0, list_n
+    cmp r0, #0
+    beq 9f
+    bl move_row
+    bl scroll_rows_to
+    cmp r0, #0
+    blne show_list
+9:  pop {r4, lr}
+    bx lr
+
+@ Keep the pointer among the three rows on show. Returns r0 = 1 if they moved.
+fn scroll_rows_to
+    gld r0, row
+    gld r1, top
+    mov r2, r1
+    cmp r0, r1
+    movlo r1, r0
+    sub r0, r0, #2
+    cmp r0, r1
+    movgt r1, r0
+    gst r1, top
+    cmp r1, r2
+    movne r0, #1
+    moveq r0, #0
     bx lr
 
 show_log:
@@ -866,7 +1166,7 @@ show_log:
     mov r7, #1
     subs r4, r5, #3
     movmi r4, #0
-2:  and r0, r4, #15
+2:  and r0, r4, #31
     add r2, r11, #g_log & 0xff
     add r2, r2, #g_log & 0xff00
     add r2, r2, r0, lsl #4
@@ -887,49 +1187,80 @@ show_log:
 9:  pop {r4-r8, lr}
     bx lr
 
-pause:
+pause_menu:
     push {r4, lr}
-    mov r0, #3
-    bl move_row
-    gld r4, new
-    tst r4, #KEY_B | KEY_START
-    bne 1f
-    tst r4, #KEY_A
-    beq 9f
-    gld r0, row
-    cmp r0, #1
-    blo 1f
-    moveq r0, #SC_PLAY
-    movne r0, #SC_TITLE
-    bl go_scene
-    sfx yes
-    b 9f
-1:  sfx no
-    bl back_to_roam
-9:  pop {r4, lr}
+    add r4, r11, #g_list & 0xff
+    add r4, r4, #g_list & 0xff00
+    ldr r0, =M_PAUSE1
+    add r1, r0, #1
+    add r2, r0, #2
+    stm r4, {r0-r2}
+    mov r0, #ROW_SCREEN
+    bl setting_line
+    str r0, [r4, #12]
+    mov r0, #ROW_FLASH
+    bl setting_line
+    str r0, [r4, #16]
+    mov r0, #5
+    bl show_menu
+    pop {r4, lr}
     bx lr
 
-@ The night is over: let the radio finish, then count up.
-wind_up:
-    push {lr}
-    gld r0, toast
+pause:
+    push {r4, r5, lr}
+    gld r4, new
+    gld r0, page
     cmp r0, #0
-    subne r0, r0, #1
-    gst r0, toast
-    bl radio
-    gld r0, mode
-    cmp r0, #MD_DONE
-    movne r0, #MD_DONE
-    gst r0, mode
-    gld r0, toast
-    cmp r0, #30
-    bhi 1f
-    gld r0, ev_in
-    gld r1, ev_out
-    cmp r0, r1
+    bne 7f
+    gld r0, list_n
+    bl move_row
+    bl scroll_rows_to
+    cmp r0, #0
+    blne pause_menu
+    tst r4, #KEY_B | KEY_START
     bne 1f
-    mov r0, #SC_RESULT
-    bl go_scene
-1:  pop {lr}
+    gld r5, row
+    cmp r5, #ROW_SCREEN
+    blo 2f
+    tst r4, #KEY_A | KEY_LEFT | KEY_RIGHT
+    beq 9f
+    sfx tick
+    mov r0, r5
+    bl change_setting
+    bl pause_menu
+    b 9f
+2:  tst r4, #KEY_A
+    beq 9f
+    cmp r5, #1
+    blo 1f
+    beq 6f
+    mov r0, #SC_TITLE
+5:  bl go_scene
+    sfx yes
+    b 9f
+6:  gset page, 1                @ an evening's work: ask first
+    gset row, 1
+    mov r0, #0
+    gst r0, top
+    sfx tick
+    say AGAIN
+    gset t_speed, 255
+    b 9f
+7:  bl no_or_yes
+    cmp r0, #0
+    beq 9f
+    mov r1, #0
+    gst r1, page
+    cmp r0, #2
+    moveq r0, #SC_PLAY
+    beq 5b
+1:  sfx no
+    bl back_to_roam
+9:  pop {r4, r5, lr}
     bx lr
+
+@ The night is over, and the picture is fading.
+wind_up:
+    mov r0, #SC_RESULT
+    b go_scene
 .ltorg

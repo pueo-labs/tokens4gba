@@ -108,10 +108,12 @@ pub fn sounds() -> Vec<Sound> {
     shot(
         "bass",
         render(1.1, |t| {
-            let e = (-t * 3.0).exp() * (t * 300.0).min(1.0);
-            let s = (TAU * f * t).sin()
-                + 0.45 * (TAU * f * 2.0 * t).sin() * (-t * 5.0).exp()
-                + 0.2 * (TAU * f * 3.0 * t).sin() * (-t * 9.0).exp();
+            // Doubled an octave up, because a small speaker cannot play the root.
+            let e = (-t * 2.8).exp() * (t * 300.0).min(1.0);
+            let s = 0.8 * (TAU * f * t).sin()
+                + 0.75 * (TAU * f * 2.0 * t).sin() * (-t * 1.2).exp()
+                + 0.34 * (TAU * f * 4.0 * t).sin() * (-t * 3.0).exp()
+                + 0.16 * (TAU * f * 3.0 * t).sin() * (-t * 9.0).exp();
             s * e
         }),
         110.0,
@@ -287,7 +289,24 @@ pub fn sounds() -> Vec<Sound> {
         100.0,
         0.0,
     );
-    let thunder = soft_noise(1.8, |t| 0.16 * (-t * 1.6).exp() + 0.012, 15);
+    // The ferry's own whistle: two pipes, one short answer.
+    shot(
+        "toot",
+        render(0.85, |t| {
+            let e = (t * 24.0).min(1.0) * ((0.85 - t) * 5.0).min(1.0);
+            let chuff = 1.0 - 0.35 * (-t * 30.0).exp();
+            let s: f32 = (1..7)
+                .map(|h| {
+                    (TAU * 233.1 * h as f32 * t).sin() / h as f32
+                        + 0.8 * (TAU * 293.7 * h as f32 * t).sin() / (h as f32).powf(1.2)
+                })
+                .sum();
+            s * e * chuff
+        }),
+        74.0,
+        0.0,
+    );
+    let thunder = soft_noise(2.6, |t| 0.3 * (-t * 3.0).exp() + 0.02, 15);
     shot(
         "thunder",
         thunder
@@ -295,7 +314,9 @@ pub fn sounds() -> Vec<Sound> {
             .enumerate()
             .map(|(i, s)| {
                 let t = i as f32 / RATE;
-                s * (t * 30.0).min(1.0) * (-t * 1.5).exp() * (1.0 + 0.6 * (TAU * 3.1 * t).sin())
+                // A crack, then a roll that comes back twice.
+                let roll = 1.0 + 0.5 * (TAU * 2.3 * t).sin() + 0.3 * (TAU * 5.1 * t).sin();
+                s * (t * 60.0).min(1.0) * (-t * 1.15).exp() * roll
             })
             .collect(),
         110.0,
@@ -303,12 +324,14 @@ pub fn sounds() -> Vec<Sound> {
     );
     // Water against stone, and the same with rain. Both loop.
     for (name, seed, bright, peak) in [("lapping", 13, 0.05, 44.0), ("raining", 14, 0.5, 40.0)] {
-        let n = 2 * RATE as usize;
-        let raw = soft_noise(2.5, |_| bright, seed);
+        let n = 7 * RATE as usize;
+        let raw = soft_noise(7.5, |_| bright, seed);
         let v = (0..n)
             .map(|i| {
                 let fade = (i as f32 / 4000.0).min(1.0);
-                let wave = 0.55 + 0.45 * (TAU * i as f32 / n as f32 - 1.0).sin();
+                // Three waves of unequal size in each round, so it does not tick.
+                let turn = TAU * i as f32 / n as f32;
+                let wave = 0.52 + 0.3 * (turn * 3.0 - 1.0).sin() + 0.16 * (turn * 2.0).sin();
                 let s = raw[i] * fade + raw[(i + n).min(raw.len() - 1)] * (1.0 - fade);
                 s * if seed == 13 { wave } else { 0.9 + 0.1 * wave }
             })
@@ -618,6 +641,35 @@ pub fn songs() -> Vec<Song> {
         16,
         &mut rows,
     );
+    // The bank lifts for eight bars: warmer chords, and a tune that climbs.
+    let lift = [
+        ["Ab1", "C4", "Eb4", "G4"],
+        ["Bb1", "D4", "F4", "A4"],
+        ["Eb2", "Bb3", "D4", "G4"],
+        ["C2", "Bb3", "Eb4", "G4"],
+        ["Ab1", "C4", "Eb4", "G4"],
+        ["Bb1", "C4", "D4", "F4"],
+        ["G1", "B3", "D4", "F4"],
+        ["G1", "B3", "D4", "F4"],
+    ];
+    let climb = "Eb4 - - - G4 - - - C5 - - - Bb4 - - - | D5 - - - - - C5 - Bb4 - - - F4 - - - \
+         | G4 - - - Bb4 - - - Eb5 - - - D5 - - - | C5 - - - - - - - - - x - G4 - Bb4 - \
+         | C5 - - - Eb5 - - - G5 - - - F5 - Eb5 - | D5 - - - - - F5 - - - - - C5 - - - \
+         | D5 - - - - - B4 - - - G4 - - - F4 - | G4 - - - - - - - - - - - x - - -";
+    play(
+        &Part {
+            chords: &lift,
+            lead: climb,
+            bass: "1.......5...8...",
+            comp: "0.1.2.1.0.1.2.1.",
+            drums: "K.....s...K.s.h.",
+            upper: KEYS,
+            voice: REED,
+            lead_volume: 7,
+        },
+        16,
+        &mut rows,
+    );
     out.push(Song {
         name: "Off the Sea",
         frames: [9, 9],
@@ -642,22 +694,58 @@ pub fn songs() -> Vec<Song> {
          | C5 - - - B4 - A4 - - - C5 - E5 - - - | D#5 - - - - - F#5 - B5 - - - - - x -";
     let drive = "K.hhS.hKK.hhS.hh";
     let mut rows = Vec::new();
-    for lead in [(0, "x"), (9, cry), (0, "x")] {
-        let comp = if lead.0 == 0 {
-            "0.1.2.1.0.1.2.1."
-        } else {
-            "X.....X.....x..."
-        };
+    // The answer: higher, over chords that open out, and then fall back.
+    let open = [
+        ["C2", "G3", "C4", "E4"],
+        ["D2", "F#3", "A3", "D4"],
+        ["G2", "G3", "B3", "D4"],
+        ["E2", "G3", "B3", "E4"],
+        ["A1", "A3", "C4", "E4"],
+        ["C2", "G3", "C4", "E4"],
+        ["B1", "F#3", "B3", "E4"],
+        ["B1", "F#3", "A3", "D#4"],
+    ];
+    let answer = "G5 - - - E5 - G5 - - - A5 - G5 - E5 - | F#5 - - - D5 - A4 - - - D5 - F#5 - - - \
+         | G5 - - - - - B5 - - - A5 - G5 - D5 - | E5 - - - - - - - B4 - D5 - E5 - G5 - \
+         | A5 - - - - - G5 - E5 - - - C5 - - - | G5 - - - - - E5 - C5 - - - E5 - G5 - \
+         | F#5 - - - E5 - - - B4 - - - E5 - - - | D#5 - - - F#5 - - - A5 - - - B5 - x -";
+    let lull = [storm[0], storm[2], storm[6], storm[7]];
+    for (chords, tune, voice, volume, comp, drums) in [
+        (&storm[..4], "x", REED, 0, "0.1.2.1.0.1.2.1.", drive),
+        (&storm[..], cry, REED, 9, "X.....X.....x...", drive),
+        (&open[..], answer, REED, 9, "0.1.2.1.X...x...", drive),
+        (
+            &lull[..],
+            "x",
+            BELL,
+            0,
+            "x...............",
+            "K.......K...K.s.",
+        ),
+        (&storm[..], cry, BELL, 9, "0.1.2.1.0.1.2.1.", drive),
+        (
+            &open[..],
+            answer,
+            REED,
+            9,
+            "X.....X.....x...",
+            "K.hHS.hKK.hHS.SH",
+        ),
+    ] {
         play(
             &Part {
-                chords: &storm,
-                lead: lead.1,
-                bass: "1.1.8.1.1.1.8.5.",
+                chords,
+                lead: tune,
+                bass: if volume == 0 {
+                    "1.......1...1..."
+                } else {
+                    "1.1.8.1.1.1.8.5."
+                },
                 comp,
-                drums: drive,
+                drums,
                 upper: KEYS,
-                voice: REED,
-                lead_volume: lead.0,
+                voice,
+                lead_volume: volume,
             },
             16,
             &mut rows,

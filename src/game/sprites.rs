@@ -1,6 +1,7 @@
 //! Every moving thing: ferry, ship, markers, gauges, the mate and the title.
 
 use super::paint::{Canvas, Rgb, Tile, bayer, bgr15, hex, mix, sprite};
+use super::people;
 
 /// One named run of sprite tiles.
 pub struct Cel {
@@ -278,6 +279,72 @@ fn star(full: bool) -> Canvas {
     c
 }
 
+/// Slack water: no arrow either way.
+fn slack() -> Canvas {
+    let mut c = Canvas::new(8, 8);
+    for y in [2, 5] {
+        c.rect(0, y, 7, 1, hex(0xffffff));
+    }
+    c.outline(INK);
+    c
+}
+
+/// Small words for the map: gold, with a dark rim.
+fn word(text: &str) -> Canvas {
+    let mut c = Canvas::new(32, 16);
+    let mut x = 1;
+    for ch in text.chars() {
+        let Some((rows, w)) = super::font::glyph(ch) else {
+            continue;
+        };
+        for (y, row) in rows.iter().enumerate() {
+            for i in (0..8).filter(|i| row >> i & 1 != 0) {
+                c.set(x + i, 2 + y as i32, hex(0xffd27a));
+            }
+        }
+        x += if ch == ' ' { 2 } else { i32::from(w) + 1 };
+    }
+    c.outline(INK);
+    c
+}
+
+/// Water over a pier, in the tide's own palette: index 1 is wet light, 2 is
+/// foam and the rest are depths. The lamp post stays clear of it.
+fn flood(place: usize, frame: i32) -> Vec<Tile> {
+    let (w, h, post) = [(15, 7, Some(13)), (12, 7, Some(10)), (15, 6, Some(13))][place];
+    let mut px = [[0u8; 16]; 16];
+    for (y, row) in px.iter_mut().enumerate() {
+        for (x, p) in row.iter_mut().enumerate() {
+            let (x, y) = (x as i32, y as i32);
+            let (ix, iy) = (x - 1, y - 3);
+            if !(0..w).contains(&ix) || !(0..h).contains(&iy) {
+                continue;
+            }
+            let ragged = bayer(x + frame, y) > 0.55;
+            let edge = ix == 0 || iy == 0 || ix == w - 1 || iy == h - 1;
+            let wave = (x + y * 3 + frame * 3) % 9;
+            *p = match () {
+                () if edge && ragged => 0,
+                () if edge => 2,
+                () if wave == 0 => 1,
+                // Planks, seen through a foot of water.
+                () if ix % 4 == 3 => 10,
+                () => 12,
+            };
+            if post.is_some_and(|q| (x - q).abs() <= 1) && iy < 5 {
+                *p = if y == 7 && x != post.unwrap_or(0) {
+                    2
+                } else {
+                    0
+                };
+            }
+        }
+    }
+    (0..4)
+        .map(|t| std::array::from_fn(|i| px[t / 2 * 8 + i / 8][t % 2 * 8 + i % 8]))
+        .collect()
+}
+
 /// The tide board: marks for each level. A float moves beside it.
 fn gauge() -> Canvas {
     let mut c = Canvas::new(16, 32);
@@ -474,6 +541,20 @@ fn glow(size: i32, squash: f32) -> Canvas {
     c
 }
 
+/// The same light with the tower left out of it.
+fn ring() -> Canvas {
+    let mut c = glow(32, 1.3);
+    for y in 9..32i32 {
+        for x in 11..21i32 {
+            let lamp = y < 19 && (x - 16).abs() < 5;
+            if lamp || (x - 16).abs() < 4 + (y - 19) / 6 {
+                c.clear(x, y);
+            }
+        }
+    }
+    c
+}
+
 /// A strip of lamplight on moving water, four frames.
 fn streak(frame: i32) -> Canvas {
     let mut c = Canvas::new(8, 16);
@@ -506,6 +587,23 @@ fn puff(frame: i32) -> Canvas {
     c
 }
 
+/// Funnel smoke: round, thinning as it rises.
+fn smoke(frame: i32) -> Canvas {
+    let mut c = Canvas::new(16, 16);
+    let r = 3.0 + frame as f32 * 1.4;
+    for y in 0..16 {
+        for x in 0..16 {
+            let d = (x as f32 - 7.5).hypot(y as f32 - 7.5) / r;
+            let thin = 1.15 - frame as f32 * 0.24 - d * d * 0.55;
+            if d < 1.0 && thin > bayer(x, y) {
+                let lit = (x + y) < 13 && d > 0.35;
+                c.set(x, y, hex(if lit { 0x8f9cc0 } else { 0x5f74ac }));
+            }
+        }
+    }
+    c
+}
+
 fn buoy(lit: bool) -> Canvas {
     let mut c = Canvas::new(8, 16);
     c.rect(2, 9, 4, 4, hex(0xd84c50));
@@ -524,6 +622,18 @@ fn dot(bright: bool) -> Canvas {
     let mut c = Canvas::new(8, 8);
     c.rect(2, 2, 4, 4, INK);
     c.rect(3, 3, 2, 2, hex(if bright { 0xffffff } else { 0xffd27a }));
+    c
+}
+
+/// Driving rain: a long bright streak, leaning with the wind.
+fn sheet_rain() -> Canvas {
+    let mut c = Canvas::new(16, 32);
+    for y in 0..30 {
+        let tone = if y > 20 { 0xffffff } else { 0x8f9cc0 };
+        if y % 11 != 10 {
+            c.set(13 - y * 2 / 5, y, hex(tone));
+        }
+    }
     c
 }
 
@@ -565,11 +675,11 @@ fn pointer() -> Canvas {
 /// The A button, shown when the mate waits for an answer.
 fn button() -> Canvas {
     let mut c = Canvas::new(16, 16);
-    c.disc(7.5, 7.5, 6.2, 6.2, hex(0xd84c50));
-    c.disc(7.0, 7.0, 5.2, 5.2, hex(0xfff6e0));
+    c.disc(8.5, 9.5, 6.0, 6.0, hex(0xd84c50));
+    c.disc(8.5, 9.5, 5.0, 5.0, hex(0xfff6e0));
     c.stamp(
-        5,
-        4,
+        7,
+        6,
         &[".nn.", "n..n", "n..n", "nnnn", "n..n", "n..n", "n..n"],
         &[('n', hex(0x26335c))],
     );
@@ -730,13 +840,27 @@ pub fn pictures() -> Vec<(&'static str, u16, Vec<Canvas>)> {
         ("puff", 1, many(4, &|i| puff(i as i32))),
         ("buoy", 1, vec![buoy(false), buoy(true)]),
         ("dot", 1, vec![dot(false), dot(true)]),
+        ("slack", 1, vec![slack()]),
+        ("tide", 1, vec![word("tide")]),
         ("rain", 1, vec![rain()]),
+        ("sheet", 1, vec![sheet_rain()]),
         ("gull", 1, many(4, &|i| gull(i as i32))),
         ("pointer", 1, vec![pointer()]),
         ("button", 1, vec![button()]),
         ("digit", 1, many(11, &|i| digit(b"0123456789:"[i] as char))),
+        ("until", 1, vec![word("to 1:00")]),
         ("mate", 2, many(5, &mate)),
+        ("face", 2, many(people::LOOKS, &people::portrait)),
+        (
+            "figure",
+            2,
+            many(people::LOOKS * people::POSES, &|i| {
+                people::figure(i / people::POSES, i % people::POSES)
+            }),
+        ),
+        ("smoke", 1, many(4, &|i| smoke(i as i32))),
         ("glow", 4, vec![glow(32, 1.3)]),
+        ("ring", 4, vec![ring()]),
         ("halo", 4, vec![glow(16, 1.0)]),
         ("streak", 4, many(4, &|i| streak(i as i32))),
     ]
@@ -775,5 +899,10 @@ pub fn sheet() -> Sheet {
             tiles: strips(&c, w, &colors(banks[bank as usize])),
         });
     }
+    cels.push(Cel {
+        name: "flood",
+        bank: 7,
+        tiles: (0..6).flat_map(|i| flood(i / 2, i as i32 % 2)).collect(),
+    });
     Sheet { cels, palettes }
 }

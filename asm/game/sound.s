@@ -6,10 +6,23 @@ fn sound_start
     mov r4, #IO
     mov r0, #0x80               @ sound on
     strh r0, [r4, #0x84]
-    ldr r0, =0x0b04             @ channel A, full level, both ears, timer 0
+    ldr r0, =0x0b06             @ channel A and the soft voices, both ears, timer 0
     strh r0, [r4, #0x82]
-    mov r0, #0
+    ldr r0, =0x2477             @ square voice 2 left, wave voice right, both quiet
     strh r0, [r4, #0x80]
+    mov r0, #0x40               @ fill bank 0 of the wave while bank 1 is chosen
+    strh r0, [r4, #0x70]
+    add r1, r4, #0x90
+    ldr r0, =0xefdeac89         @ a sine in thirty-two steps
+    str r0, [r1, #0]
+    ldr r0, =0xa9dceeff
+    str r0, [r1, #4]
+    ldr r0, =0x10215386
+    str r0, [r1, #8]
+    ldr r0, =0x56231100
+    str r0, [r1, #12]
+    mov r0, #0x80
+    strh r0, [r4, #0x70]
     ldr r0, =half
     mov r1, #1
     str r1, [r0]
@@ -44,6 +57,9 @@ fn play_song
     str r3, [r2, #12]           @ frames for even and odd rows
     mov r3, #20
     str r3, [r2, #16]           @ frames to wait
+    push {lr}
+    bl hush
+    pop {lr}
     ldr r2, =voices             @ let the old song fade
     mov r1, #6
     mov r3, #2
@@ -57,6 +73,7 @@ fn play_song
 fn song_step
     push {r4-r8, lr}
     bl ambient_step
+    bl echo_step
     ldr r4, =song_rows
     ldr r0, [r4, #16]
     subs r0, r0, #1
@@ -89,14 +106,78 @@ fn song_step
     blo 2f
     moveq r0, #2
     streq r0, [r7, #24]
-    beq 2f
+    bne 3f
+    cmp r8, #2                  @ the tune rests, and so does its echo
+    bleq hush
+    b 2f
+3:  push {r0, r1}
     mov r3, r7
     bl strike
+    pop {r0, r1}
+    bl spread
 2:  add r7, r7, #32
     subs r8, r8, #1
     bne 1b
 9:  pop {r4-r8, lr}
     bx lr
+
+@ The sampled voices are in the middle. Two quiet ones of the console's own give
+@ the music some width: the keys glint on the left, and the tune comes back late
+@ on the right. On one speaker they only add a little air.
+@ r0 = note, r1 = instrument, r8 = 6 for the bass down to 1 for the drums.
+spread:
+    cmp r8, #2
+    bne 1f
+    ldr r2, =echo
+    mov r3, #11                 @ frames until the tune comes back
+    stm r2, {r0, r3}
+    bx lr
+1:  cmp r1, #SND_keys
+    bxne lr
+    ldr r2, =d_divider
+    add r2, r2, r0, lsl #1
+    ldrh r2, [r2]
+    mov r3, #IO
+    ldr r0, =0x3280             @ soft, and gone in a third of a second
+    strh r0, [r3, #0x68]
+    orr r2, r2, #0x8000
+    strh r2, [r3, #0x6c]
+    bx lr
+
+echo_step:
+    ldr r2, =echo
+    ldm r2, {r0, r1}
+    cmp r1, #0
+    bxeq lr
+    subs r1, r1, #1
+    str r1, [r2, #4]
+    mov r3, #IO
+    bne 1f
+    ldr r1, =d_divider + 24     @ the wave voice sounds an octave lower
+    add r1, r1, r0, lsl #1
+    ldrh r1, [r1]
+    mov r0, #0x6000             @ a quarter of full level
+    strh r0, [r3, #0x72]
+    orr r1, r1, #0x8000
+    strh r1, [r3, #0x74]
+    mov r1, #0
+    str r1, [r2, #4]
+1:  bx lr
+
+@ Silence the console's own voices.
+fn hush
+    ldr r2, =echo
+    mov r1, #0
+    str r1, [r2, #4]
+    mov r3, #IO
+    strh r1, [r3, #0x72]
+    bx lr
+
+@ A cue from far off. r0 = sound, r2 = volume.
+fn play_far
+    push {r4, lr}
+    mov r1, r0
+    b cue_voice
 
 @ Start a voice. r0 = note, 0 for its own pitch. r1 = sound, r2 = volume,
 @ r3 = voice.
@@ -129,6 +210,8 @@ fn strike
 fn play_cue
     push {r4, lr}
     mov r1, r0
+    mov r2, #76
+cue_voice:
     ldr r4, =cue_turn
     ldr r0, [r4]
     eor r0, r0, #1
@@ -136,7 +219,6 @@ fn play_cue
     ldr r3, =voices + 6 * 32
     add r3, r3, r0, lsl #5
     mov r0, #0
-    mov r2, #76
     bl strike
     pop {r4, lr}
     bx lr
@@ -164,5 +246,6 @@ fn ambient_step
 .balign 4
 song_rows:  .space 20
 cue_turn:   .space 4
+echo:       .space 8            @ note, and frames to wait
 ambient_to: .space 8
 .text

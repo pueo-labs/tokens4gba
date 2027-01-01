@@ -39,6 +39,8 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("points", 1),
     ("landed", 1),
     ("over", 1),
+    ("lit", 1),
+    ("ask", 1),
     ("seats", 10),
     ("ev_in", 1),
     ("ev_out", 1),
@@ -57,10 +59,13 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("path_n", 1),
     ("path", 12),
     ("log_n", 1),
-    ("log", 64),
+    ("log", 128),
     // Play screen.
     ("cursor", 1),
     ("row", 1),
+    ("top", 1),
+    ("list_n", 1),
+    ("list", 10),
     ("think", 1),
     ("toast", 1),
     ("card", 1),
@@ -72,7 +77,9 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("ship_x", 1),
     ("ship_y", 1),
     ("wake", 24),
+    ("walk", 10),
     ("flash", 1),
+    ("strike", 1),
     // Text.
     ("t_ptr", 1),
     ("t_x", 1),
@@ -94,8 +101,17 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("sv_stars", 8),
     ("sv_habit", 16),
     ("sv_trouble", 7),
+    ("sv_screen", 1),
+    ("sv_flash", 1),
+    ("sv_lit", 8),
+    ("sv_extra", 1),
     ("damaged", 1),
     ("song", 1),
+    // The town seen from the water.
+    ("weather", 1),
+    ("dark", 1),
+    ("windows", 1),
+    ("windows_to", 1),
 ];
 
 /// Byte offset of a field from the start of external working RAM.
@@ -115,8 +131,8 @@ pub fn size() -> usize {
 }
 
 pub const SCENES: [&str; 5] = ["TITLE", "BRIEF", "PLAY", "RESULT", "ENDING"];
-pub const MODES: [&str; 8] = [
-    "ROAM", "SLIP", "THINK", "PLAN", "TOLD", "LOG", "PAUSE", "DONE",
+pub const MODES: [&str; 9] = [
+    "ROAM", "SLIP", "THINK", "PLAN", "TOLD", "LOG", "PAUSE", "DONE", "LIST",
 ];
 
 /// Number of a scene or mode by name.

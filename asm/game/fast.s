@@ -1,5 +1,7 @@
 @ Code that runs from IWRAM: one cycle an instruction, 32 bits at a time.
 
+.equ SCROLL_SET, 1960            @ bytes of line scrolls in each of two sets
+
 .section .iwram, "ax"
 .balign 4
 
@@ -106,8 +108,7 @@ fn interrupt
     cmp r1, #0
     beq 6f
     ldr r0, =scroll_rows
-    mov r2, #0x500
-    add r2, r2, #0x18
+    ldr r2, =SCROLL_SET
     mla r0, r2, r6, r0
     ldr r3, [r4, #8]            @ bytes a line
     mov r7, #0
@@ -211,49 +212,80 @@ fn close_sprites
     add r0, r0, #1
     b 1b
 
-@ Scale 512 colours and the sky by the fade, and lift them for lightning.
+@ Scale 512 colours and the sky by the fade. Lightning lifts the water and the
+@ fog and leaves the land black against them. Panel and sprites keep still.
 fn palette_out
     push {r4-r10, lr}
     gld r4, fade
     gld r5, flash
-    cmp r5, #0
-    subne r4, r4, r5
-    movlt r4, #0
-    ldr r8, =0x7c1f             @ red and blue
-    mov r9, #0x3e0              @ green
-    ldr r0, =0x6b5a
-    and r1, r0, r8
-    mul r2, r1, r5
-    and r6, r8, r2, lsr #4
-    and r1, r0, r9
-    mul r2, r1, r5
-    and r7, r9, r2, lsr #4
-    orr r6, r6, r7
-    ldr r0, =pal_source
-    ldr r1, =pal_ready
-    mov r2, #512
-    bl 2f
-    ldr r0, =hd_sky
+    ldr r0, =pal_ready
+    ldr r1, =pal_source
+    cmp r4, #16
+    bne 1f
+    mov r2, #1024               @ nothing to change: this is most frames
+    bl copy
+    b 2f
+1:  mov r3, #512
+    bl 5f
+2:  cmp r5, #0
+    beq 3f
+    mov r4, r5
+    ldr r6, =0x7f59
+    ldr r0, =pal_ready          @ the sea
+    mov r1, r0
+    mov r3, #16
+    bl 6f
+    ldr r0, =pal_ready + 13 * 32 @ the fog
+    mov r1, r0
+    mov r3, #16
+    bl 6f
+    mov r4, r5, lsl #1
+    ldr r6, =0x1482
+    ldr r0, =pal_ready + 32     @ the land
+    mov r1, r0
+    mov r3, #(10 * 16)
+    bl 6f
+    gld r4, fade
+3:  ldr r0, =hd_sky
     ldr r0, [r0]
     cmp r0, #0
-    beq 1f
-    ldr r1, =sky_rows
-    mov r2, #160
-    bl 2f
-1:  pop {r4-r10, lr}
+    beq 4f
+    mov r1, r0
+    ldr r0, =sky_rows
+    mov r3, #160
+    bl 5f
+4:  pop {r4-r10, lr}
     bx lr
-2:  ldrh r3, [r0], #2
-    and r10, r3, r8
-    and r3, r3, r9
-    mul r7, r10, r4
-    mul r12, r3, r4
-    and r7, r8, r7, lsr #4
-    and r12, r9, r12, lsr #4
-    orr r7, r7, r12
-    add r7, r7, r6
-    strh r7, [r1], #2
-    subs r2, r2, #1
-    bne 2b
+
+@ r3 colours from r1 to r0, toward black as r4 falls from 16.
+5:  mov r6, #0
+    rsb r7, r4, #16
+    mov r4, r7
+    push {lr}
+    bl 6f
+    pop {lr}
+    rsb r4, r4, #16
+    bx lr
+
+@ r3 colours from r1 to r0, r4 sixteenths of the way to colour r6.
+6:  ldr r8, =0x7c1f             @ red and blue
+    mov r9, #0x3e0              @ green
+    rsb r7, r4, #16
+    and r10, r6, r8
+    mul r10, r4, r10
+    and r6, r6, r9
+    mul r6, r4, r6
+7:  ldrh r2, [r1], #2
+    and r12, r2, r8
+    and r2, r2, r9
+    mla r12, r7, r12, r10
+    mla r2, r7, r2, r6
+    and r12, r8, r12, lsr #4
+    and r2, r9, r2, lsr #4
+    orr r2, r2, r12
+    strh r2, [r0], #2
+    subs r3, r3, #1
+    bne 7b
     bx lr
 .ltorg
 
@@ -269,14 +301,12 @@ fn beam_rows
     ldr r6, =d_slope
     ldr r7, [r6, r4, lsl #2]
     ldr r8, [r6, r5, lsl #2]
-    sub r4, r4, #1              @ ray one goes down when 1..127
-    cmp r4, #127
-    movlo r4, #1
-    movhs r4, #0
-    sub r5, r5, #1
-    cmp r5, #127
-    movlo r5, #1
-    movhs r5, #0
+    cmp r4, #128                @ a ray goes down, or level, when 0..128
+    movls r4, #1
+    movhi r4, #0
+    cmp r5, #128
+    movls r5, #1
+    movhi r5, #0
     add r2, r2, #64             @ does the beam lean right?
     and r2, r2, #255
     cmp r2, #128
@@ -345,14 +375,17 @@ fn back_window
 fn back_scroll
     ldr r12, =back
     ldr r12, [r12]
-    ldr r3, =1304
+    ldr r3, =SCROLL_SET
     ldr r2, =scroll_rows
     mla r12, r3, r12, r2
     bx lr
 
-@ Fog drifts: every line gets its own scroll. r0 = scroll, r1 = time.
+@ Every line gets its own scroll: fog drifts, and in a storm the sea heaves.
+@ r0 = fog scroll, r1 = time, r2 = fog lines, r3 = camera, r10 = swell, 0 to 2.
 fn fog_rows
-    push {r4-r7, lr}
+    push {r4-r9, lr}
+    mov r8, r2, lsl #16
+    mov r9, r3, lsl #16
     bl back_scroll
     ldr r4, =d_sine
     mov r5, #0
@@ -366,11 +399,26 @@ fn fog_rows
     ldrsh r7, [r4, r2]
     add r6, r6, r7, asr #1
     add r6, r0, r6, asr #6
-    strh r6, [r12], #2
+    mov r6, r6, lsl #16
+    orr r6, r8, r6, lsr #16
+    str r6, [r12], #4
+    str r9, [r12], #4           @ the land keeps still
+    add r2, r5, r9, lsr #16     @ waves belong to the water, not to the screen
+    add r2, r2, r2, lsl #1
+    sub r2, r2, r1, lsl #1
+    and r2, r2, #255
+    mov r2, r2, lsl #1
+    ldrsh r6, [r4, r2]
+    mul r6, r10, r6
+    add r6, r6, #128
+    mov r6, r6, asr #8
+    mov r6, r6, lsl #16
+    orr r6, r9, r6, lsr #16
+    str r6, [r12], #4
     add r5, r5, #1
     cmp r5, #161
     blo 1b
-    pop {r4-r7, lr}
+    pop {r4-r9, lr}
     bx lr
 
 @ Mirror the town below the horizon. Each line picks its own source line and

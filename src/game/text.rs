@@ -42,7 +42,7 @@ pub const LINES: &[(&str, &str)] = &[
     ),
     (
         "DIVERT2",
-        "\x10 is in the fog. You gave me leave, so \x01\x11\x02, for the same reason, by \x16.",
+        "There is fog over \x10. You gave me leave, so \x01\x11\x02, for the same reason, by \x16.",
     ),
     (
         "DIVERT3",
@@ -51,6 +51,14 @@ pub const LINES: &[(&str, &str)] = &[
     (
         "WAIT",
         "Not enough water for \x10 yet. I can wait until \x01\x17\x02 and land at \x15.",
+    ),
+    (
+        "WAIT1",
+        "\x10 is going under. I can wait until \x01\x17\x02 and land at \x15.",
+    ),
+    (
+        "WAIT2",
+        "Too much water under the bridge. I can wait until \x01\x17\x02 and land at \x15.",
     ),
     (
         "NO1",
@@ -70,12 +78,16 @@ pub const LINES: &[(&str, &str)] = &[
     ),
     ("NO5", "We are lying at \x10 now."),
     (
+        "NO6",
+        "I have nobody \x1d, here or at \x10. Tell me true and I will go.",
+    ),
+    (
         "TRY1",
         "The tide shuts \x10. Say \x01unless the tide shuts it\x02 and I could try \x01\x11\x02.",
     ),
     (
         "TRY2",
-        "No light, and fog at \x10. Say \x01unless fog shuts it\x02 and I could try \x01\x11\x02.",
+        "No light, and fog off \x10. Say \x01unless fog shuts it\x02 and I could try \x01\x11\x02.",
     ),
     (
         "TRY3",
@@ -88,7 +100,7 @@ pub const LINES: &[(&str, &str)] = &[
     ),
     (
         "TURN2",
-        "Fog has reached \x10. I am using the leave you gave me. Making for \x01\x11\x02.",
+        "There is fog off \x10 now. I am using the leave you gave me. Making for \x01\x11\x02.",
     ),
     (
         "TURN3",
@@ -96,35 +108,68 @@ pub const LINES: &[(&str, &str)] = &[
     ),
     (
         "STOP1",
-        "The tide has shut \x10 and you gave no leave to turn. Lying here. Orders?",
+        "The tide has shut \x10 and I have no leave to turn. Anchoring, ten minutes lost. Orders?",
     ),
     (
         "STOP2",
-        "Fog ahead and no light. You gave no leave to turn, so I am lying here. Orders?",
+        "Fog ahead, no light, and no leave to turn. Anchoring, ten minutes lost. Orders?",
     ),
     (
         "STOP3",
-        "There is a ship in our berth at \x10. I am lying here. Orders?",
+        "There is a ship in our berth at \x10. Anchoring, ten minutes lost. Orders?",
     ),
     (
         "STOP4",
-        "The quay is dry again, so East Pier is back to the medic. Lying here. Orders?",
+        "The quay is dry, so East Pier is the medic's again. Ten minutes lost. Orders?",
     ),
     ("HOLDS", "Not enough water yet. Holding until \x01\x14\x02."),
+    (
+        "HOLDS1",
+        "The berth is under water. Holding until \x01\x14\x02.",
+    ),
+    (
+        "HOLDS2",
+        "No room under the bridge. Holding until \x01\x14\x02.",
+    ),
     (
         "HALTS",
         "Understood. I will lie at the next mark and wait for you.",
     ),
+    ("NO7", "We reach \x10 next. Ask me again there."),
     ("DOCKS", "Alongside at \x01\x10\x02."),
     ("CALLS", "\x01\x1c\x02, waiting at \x11."),
     ("BOARDS", "\x01\x1c\x02 aboard, for \x11."),
     ("LANDS1", "\x01\x1c\x02 ashore at \x11. Late, but ashore."),
-    (
-        "LANDS2",
-        "\x01\x1c\x02 ashore at \x11. Near enough, and in good time.",
-    ),
+    ("LANDS2", "\x01\x1c\x02 ashore at \x11. Near enough."),
     ("LANDS3", "\x01\x1c\x02 ashore at \x11, in good time."),
-    ("RELIT", "Look up, Dispatch. \x01The light is back.\x02"),
+    (
+        "LANDS4",
+        "\x01\x1c\x02 ashore at \x11, as you gave me leave. Full marks.",
+    ),
+    // Who stays aboard, and who has to wait.
+    ("STAYS1", "\x01\x1c\x02 stays aboard. Only \x11 will do."),
+    ("STAYS2", "\x01\x1c\x02 stays aboard. \x11 is no good \x1e."),
+    (
+        "STAYS3",
+        "\x01\x1c\x02 stays aboard. East Pier is the medic's while the quay is dry.",
+    ),
+    (
+        "FULL",
+        "\x01\x1c\x02 has to wait. I carry two at a time and no more.",
+    ),
+    (
+        "RELIT",
+        "The light has its keeper. Whatever blows tonight, \x01it stays lit.\x02",
+    ),
+    ("RELIT1", "Look up, Dispatch. \x01The light is back.\x02"),
+    (
+        "DARK",
+        "\x01The light has gone out.\x02 I will not enter fog until somebody mends it.",
+    ),
+    (
+        "LAST",
+        "Half past twelve. We go off watch at \x01one\x02, so finish what is in hand.",
+    ),
     ("TURNED", "Right you are. Forget I spoke."),
     // Order slip.
     ("SLIP", "To \x01\x10\x02\n  < \x1d >\n  < \x1e >"),
@@ -132,12 +177,23 @@ pub const LINES: &[(&str, &str)] = &[
     ("THINK1", "Sounding the way to \x10..."),
     ("THINK2", "Asking the berth book..."),
     // Cards.
-    ("WAITS", "\x01\x1c\x02 to \x01\x11\x02 by \x16\n\x1f"),
-    ("RIDES", "Aboard: \x01\x1c\x02 to \x11 by \x16\n\x1f"),
+    ("WAITS", "\x01\x1c\x02, waiting. By \x16\n\x1d\n\x1f"),
+    ("RIDES", "\x01\x1c\x02, aboard. By \x16\n\x1d\n\x1f"),
+    // The list of everybody aboard or waiting, soonest first.
+    ("LIST_AT", "  \x16  \x01\x1c\x02, \x1f to \x1d"),
+    ("LIST_ON", "  \x16  \x01\x1c\x02, aboard for \x1d"),
+    ("LIST_NONE", "Nobody aboard and nobody waiting."),
+    ("SHORT", "Quay"),
+    ("SHORT1", "Infirmary"),
+    ("SHORT2", "East Pier"),
+    ("SHORT3", "Fort"),
+    ("SHORT4", "Marsh"),
+    ("SHORT5", "Light"),
+    ("SHORT6", "Halt"),
     ("NOTE", "\x01\x10\x02\n\x1d"),
     (
         "PLACE",
-        "Trains, beds and a cargo crane. Goes under on a spring tide.",
+        "Trains, a hearth and a cargo crane. Goes under on a spring tide.",
     ),
     (
         "PLACE1",
@@ -145,18 +201,21 @@ pub const LINES: &[(&str, &str)] = &[
     ),
     (
         "PLACE2",
-        "East ward and cargo shed. Kept clear for the medic.",
+        "Doctors, and a cargo shed. Kept for the medic unless the quay floods.",
     ),
     (
         "PLACE3",
-        "An old fort with warm rooms. Deep water all round.",
+        "An old fort with a good hearth. Deep water all round.",
     ),
-    ("PLACE4", "Cottages on stilts. The creek needs a high tide."),
+    (
+        "PLACE4",
+        "A hearth on stilts. The creek needs half a tide, and a spring tide drowns it.",
+    ),
     (
         "PLACE5",
         "The lighthouse. Nobody lands here without a reason.",
     ),
-    ("PLACE6", "A railway platform with beds upstairs."),
+    ("PLACE6", "Trains, and a hearth upstairs."),
     // The mate's log. One line each.
     ("LOG_TIDE", "\x14  Read the tide. Level \x19 of 4."),
     ("LOG_WAY", "\x14  Sounded the way. Clear, \x16."),
@@ -174,20 +233,41 @@ pub const LINES: &[(&str, &str)] = &[
     ("LOG_TURN", "\x14  Turned for \x11, by your leave."),
     ("LOG_STOP", "\x14  Lay to. Asked for orders."),
     ("LOG_LAND", "\x14  Landed \x1d."),
+    ("LOG_CALL", "\x14  \x1d waits at \x12."),
+    ("LOG_BOARD", "\x14  Took \x1d aboard."),
+    ("LOG_STAY", "\x14  Kept \x1d aboard."),
+    ("LOG_FULL", "\x14  No seat for \x1d."),
+    ("LOG_DOCK", "\x14  Alongside at \x11."),
+    ("LOG_DARK", "\x14  The light went out."),
+    ("LOG_LIT", "\x14  The keeper is at the light."),
     ("LOG_NONE", "Nothing in the log yet."),
     // Menus and the frame around the nights.
     ("PRESS", "Press \x01START\x02"),
-    (
-        "MENU",
-        "  Watch: < \x01\x1c\x02 >\n  Start over from the first night\n  \x1d",
-    ),
-    (
-        "MENU_NEW",
-        "  Take the first watch\n  \x01Saltmere Harbor, 1931\x02",
-    ),
+    ("MENU", "Watch: < \x01\x1c\x02 > \x1d"),
+    ("MENU_NEW", "Take the first watch. \x01Saltmere, 1931\x02"),
+    ("MENU_OVER", "Start over from the first night"),
+    ("STARS", ""),
+    ("STARS1", "\x01*\x02"),
+    ("STARS2", "\x01**\x02"),
+    ("STARS3", "\x01***\x02"),
     (
         "OPEN_SHUT",
         "\x01Open Water\x02 opens when the town is safe",
+    ),
+    (
+        "ASK_SCREEN",
+        "Which picture is easier to see?\n  Night, for a lit screen\n  Bright, for a screen with no light",
+    ),
+    ("SCREEN1", "Screen: < \x01Night\x02 >"),
+    ("SCREEN2", "Screen: < \x01Bright\x02 >"),
+    ("FLASH", "Lightning: < \x01Full\x02 >"),
+    ("FLASH1", "Lightning: < \x01Soft\x02 >"),
+    ("PAUSE1", "Back to the watch"),
+    ("PAUSE2", "Start this night again"),
+    ("PAUSE3", "Leave for the title"),
+    (
+        "AGAIN",
+        "Start the night again? Tonight's log goes.\n  No, carry on\n  Yes, from eight o'clock",
     ),
     ("OPEN_MENU", "Open Water, shift \x1a. Best card \x1b"),
     (
@@ -198,13 +278,24 @@ pub const LINES: &[(&str, &str)] = &[
         "DAMAGED",
         "The saved log could not be read, so this is a fresh one. Nothing else is wrong.",
     ),
-    (
-        "PAUSED",
-        "  Back to the watch\n  Start this night again\n  Leave for the title",
-    ),
     ("NIGHT", "Night \x19. \x01\x1c\x02"),
     ("SHIFT", "\x01Open Water\x02, shift \x19."),
-    ("CARD", "\x18 of \x19 landed.   \x1a points.\n\x1f"),
+    // The card at the end of a night. Names first, so that nobody is forgotten.
+    ("CARD", "\x18 of \x19 landed. \x1a points.\n"),
+    (
+        "CARD_NEXT",
+        "\x18 of \x19 landed. \x1a points, star at \x1b.\n",
+    ),
+    ("LEFT", "\x01\x1c\x02 did not get there."),
+    ("LEFT1", "\x01\x1c\x02 and \x01\x1d\x02 did not get there."),
+    (
+        "LEFT2",
+        "\x01\x1c\x02, \x01\x1d\x02 and \x1a more did not get there.",
+    ),
+    (
+        "TOO_LATE",
+        "All ashore, but too late for a star. Shall we take that watch again?",
+    ),
     ("RECORD", "\x01Your best open-water card.\x02"),
     // Ending.
     (
@@ -212,8 +303,12 @@ pub const LINES: &[(&str, &str)] = &[
         "That was the last night on the rota, Dispatch. \x19 stars over Saltmere.",
     ),
     (
-        "END2",
-        "Everyone you carried is asleep, or at work, or on a train.",
+        "HOME",
+        "Every last name on the rota got there. I went down the list twice.",
+    ),
+    (
+        "HOME1",
+        "\x18 of the \x1a on the rota got there. Their windows are the lit ones.",
     ),
     (
         "END3",
@@ -221,11 +316,11 @@ pub const LINES: &[(&str, &str)] = &[
     ),
     (
         "GOLD",
-        "Not one card torn up. They are naming a boat for you. I said it should be a tug.",
+        "They are naming a boat for you. I said it should be a tug.",
     ),
     (
         "FAIR",
-        "A few late, none lost. That is what a good harbor sounds like.",
+        "Some nights went better than others. That is what a harbor sounds like.",
     ),
     (
         "THIN",

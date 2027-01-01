@@ -1,9 +1,10 @@
 //! Pack the content, assemble the program, and write a cartridge image.
 
+use super::bright::{self, both};
 use super::paint::{
-    Canvas, Layer, Tile, bayer, bgr15, hex, mix, pack, pack_indexed, ppm, tile_bytes,
+    Canvas, Layer, Rgb, Tile, bayer, bgr15, hex, mix, pack, pack_indexed, ppm, tile_bytes,
 };
-use super::rules::{AT, CHANNELS, NODES, SERVES};
+use super::rules::{AT, CHANNELS, LAMP, NO_FOG, NODES, Night, RAIN, SERVES};
 use super::text::{Book, LINES, PLACES};
 use super::{art, font, layout, music, nights, scene, sprites};
 use crate::rom;
@@ -20,6 +21,7 @@ struct Pack {
     data: String,
     defs: String,
     files: Vec<(String, Vec<u8>)>,
+    near: Vec<[u16; 16]>,
 }
 
 impl Pack {
@@ -86,7 +88,100 @@ fn panel(face: bool) -> Vec<Tile> {
     (0..150).map(cell).collect()
 }
 
-const PANEL: [u32; 6] = [0x0c1636, 0x5f74ac, 0x1b2a58, 0xf6eedc, 0xffc860, 0x8f9cc0];
+const PANEL: [[u32; 6]; 2] = [
+    [0x0c1636, 0x5f74ac, 0x1b2a58, 0xf6eedc, 0xffc860, 0x8f9cc0],
+    [0x101c48, 0x88a0d8, 0x30488c, 0xffffff, 0xffe060, 0xb8c8f0],
+];
+
+fn rgb(c: u16) -> Rgb {
+    let up = |s: u16| ((c >> s & 31) * 255 / 31) as u8;
+    [up(0), up(5), up(10)]
+}
+
+/// The town, and lists of small changes to its tiles: one for each window that
+/// can light up, and a last one that puts the lighthouse lamp out.
+fn add_town(p: &mut Pack, base: usize) -> Vec<Tile> {
+    let (dark, panes) = scene::near();
+    let mut lit = dark.clone();
+    let mut sets: Vec<Vec<(i32, i32, Rgb)>> = Vec::new();
+    for q in &panes {
+        let spots: Vec<_> = (0..6).map(|i| (q.0 + i % 2, q.1 + i / 2, q.2)).collect();
+        for (x, y, c) in &spots {
+            lit.set(*x, *y, *c);
+        }
+        sets.push(spots);
+    }
+    let mut out = dark.clone();
+    scene::dark_lamp(&mut out);
+    let mut spots = Vec::new();
+    for y in 0..dark.h {
+        for x in 0..dark.w {
+            if out.get(x, y) != dark.get(x, y) {
+                spots.push((x, y, out.get(x, y).expect("a dark pane")));
+            }
+        }
+    }
+    sets.push(spots);
+    // Palettes are chosen with every window lit, so that all tones are there.
+    let mut layer = pack(&lit, 5, 4);
+    let near = |bank: usize, c: Rgb| -> u8 {
+        let d = |q: u16| -> i32 {
+            let q = rgb(q);
+            (0..3)
+                .map(|i| (i32::from(q[i]) - i32::from(c[i])).pow(2) * [3, 5, 2][i])
+                .sum()
+        };
+        let bank = &layer.palettes[bank];
+        (1..16).min_by_key(|i| d(bank[*i])).unwrap_or(1) as u8
+    };
+    // Each tile with something that changes is kept apart from the others.
+    let mut own = std::collections::BTreeMap::new();
+    for (x, y, _) in sets.iter().flatten() {
+        let cell = (y / 8) as usize * layer.cols + (x / 8) as usize;
+        let bank = (layer.map[cell] >> 12) as usize - 4;
+        own.entry(cell).or_insert_with(|| -> (usize, Tile) {
+            let tile = std::array::from_fn(|i| {
+                let (px, py) = (x / 8 * 8 + i as i32 % 8, y / 8 * 8 + i as i32 / 8);
+                dark.get(px, py).map_or(0, |c| near(bank, c))
+            });
+            (bank, tile)
+        });
+    }
+    let mut ops: Vec<u16> = Vec::new();
+    let mut at = Vec::new();
+    let first = layer.tiles.len();
+    for set in &sets {
+        at.push((ops.len() / 3) as u16);
+        let mut words = std::collections::BTreeMap::new();
+        for (x, y, c) in set {
+            let cell = (y / 8) as usize * layer.cols + (x / 8) as usize;
+            let (n, (_, (bank, _))) = own
+                .iter()
+                .enumerate()
+                .find(|(_, (k, _))| **k == cell)
+                .expect("a tile of its own");
+            let (px, py) = (x % 8, y % 8);
+            let word = ((base + first + n) * 16) as i32 + py * 2 + px / 4;
+            let e = words.entry(word).or_insert((0u16, 0u16));
+            e.0 |= 15 << (px % 4 * 4);
+            e.1 |= u16::from(near(*bank, *c)) << (px % 4 * 4);
+        }
+        for (word, (mask, value)) in words {
+            ops.extend([word as u16, mask, value]);
+        }
+    }
+    at.push((ops.len() / 3) as u16);
+    p.def("WINDOWS", panes.len() as u32);
+    p.halves("window_ops", ops);
+    p.halves("window_at", at);
+    for (cell, (bank, tile)) in own {
+        layer.map[cell] = layer.tiles.len() as u16 | (bank as u16 + 4) << 12;
+        layer.tiles.push(tile);
+    }
+    p.halves("pan_near", screen(&layer, 11, base as u16, base as u16));
+    p.near = layer.palettes;
+    layer.tiles
+}
 
 /// The air the lighthouse beam shows: soft streaks in two tones.
 fn haze() -> Vec<Tile> {
@@ -122,7 +217,12 @@ fn add_sprites(p: &mut Pack) {
         .iter()
         .map(|(n, _, f)| (*n, f[0].w, f[0].h))
         .collect();
-    sizes.extend([("title", 64, 32), ("subtitle", 32, 16), ("press", 32, 16)]);
+    sizes.extend([
+        ("title", 64, 32),
+        ("subtitle", 32, 16),
+        ("press", 32, 16),
+        ("flood", 16, 16),
+    ]);
     for (cel, (name, w, h)) in sheet.cels.iter().zip(sizes) {
         assert_eq!(cel.name, name);
         let (sh, sz) = shape(w, h);
@@ -136,7 +236,10 @@ fn add_sprites(p: &mut Pack) {
     }
     assert!(tiles.len() <= 1024, "sprites need {} tiles", tiles.len());
     p.tiles("obj_tiles", &tiles);
-    p.halves("obj_pal", sheet.palettes.iter().flatten().copied());
+    p.halves(
+        "obj_pal",
+        both(sheet.palettes.iter().flatten().copied(), 0.7, 0.0),
+    );
 }
 
 fn add_places(p: &mut Pack) {
@@ -170,6 +273,14 @@ fn add_places(p: &mut Pack) {
     p.blob("serves", SERVES.to_vec());
     p.blob("near", super::robot::near_table().concat());
     p.def("NODES", NODES as u32);
+    p.blob(
+        "spots",
+        super::people::SPOTS
+            .iter()
+            .flat_map(|s| [s[0], s[1], s[2], s[3], s[4], 0, 0, 0])
+            .map(|v| v as u8)
+            .collect(),
+    );
     // Where pier lamps fall on water. A zero ends the list.
     p.blob(
         "streaks",
@@ -179,9 +290,21 @@ fn add_places(p: &mut Pack) {
     );
 }
 
+/// What the sky over the town looks like that night: 0 clear, 1 fog, 2 rain.
+/// Four more if the lamp is out from the start.
+fn weather(n: &Night) -> u16 {
+    let air = if n.flags.iter().any(|f| f & RAIN != 0) {
+        2
+    } else {
+        u16::from(n.fog.iter().any(|f| *f < NO_FOG))
+    };
+    air + if n.flags[0] & LAMP == 0 { 4 } else { 0 }
+}
+
 fn add_nights(p: &mut Pack, book: &mut Book) {
     let campaign = nights::campaign();
     p.def("NIGHTS", campaign.len() as u32);
+    p.def("ROTA", campaign.iter().map(|s| s.fares.len() as u32).sum());
     p.def("SHIFTS", nights::SHIFTS as u32);
     let mut table = Vec::new();
     let mut all = campaign;
@@ -189,8 +312,16 @@ fn add_nights(p: &mut Pack, book: &mut Book) {
     let best = nights::best_cards(&all);
     for (s, best) in all.iter().zip(best) {
         let mut blob = nights::table(&s.night, |i| {
-            [book.add(&s.fares[i].name), book.add(&s.fares[i].card)]
+            let f = &s.fares[i];
+            [
+                book.add(&f.name),
+                book.add(&f.card),
+                book.add(&nights::rule(&f.request)),
+            ]
         });
+        for (i, f) in s.fares.iter().enumerate() {
+            blob[nights::TABLE_LOOK + i * 16] = super::people::look(&f.name, f.request.need);
+        }
         let [one, two, three] = nights::marks(best);
         blob.extend([one as u8, two as u8, three as u8]);
         let title = book.add(&s.title);
@@ -202,6 +333,8 @@ fn add_nights(p: &mut Pack, book: &mut Book) {
             book.add(s.won),
             book.add(s.lost),
             s.song.into(),
+            book.add(s.lost_lit),
+            weather(&s.night),
         ] {
             blob.extend(v.to_le_bytes());
         }
@@ -234,6 +367,15 @@ fn add_music(p: &mut Pack) {
         "pitch",
         (0..128).map(|n| (4096.0 * 2f64.powf((f64::from(n) - 60.0) / 12.0)).round() as u32),
     );
+    // The console's own two soft voices take the same scale: a divider for each
+    // note. The wave voice reads it an octave up.
+    p.halves(
+        "divider",
+        (0..140).map(|n| {
+            let hz = 440.0 * 2f64.powf((f64::from(n) - 69.0) / 12.0);
+            (2048.0 - 131_072.0 / hz).round().max(0.0) as u16
+        }),
+    );
     let (mut rows, mut songs) = (Vec::new(), Vec::new());
     for s in music::songs() {
         let first = rows.len() / (music::CHANNELS * 3);
@@ -260,9 +402,19 @@ fn add_layers(p: &mut Pack) -> Result<(), String> {
     p.tiles("map_tiles", &tiles);
     p.halves("map_sea", screen(&sea, 26, 0, 0));
     p.halves("map_land", screen(&land, 26, base as u16, base as u16));
-    p.halves("map_pal", land.palettes.iter().flatten().copied());
-    p.halves("tides", art::tide_palettes().into_iter().flatten());
-    p.halves("ripples", art::ripples().into_iter().flatten());
+    let walls: Vec<u16> = land.palettes.iter().flatten().copied().collect();
+    let pale: Vec<u16> = walls.iter().map(|c| bright::land(*c)).collect();
+    p.halves("map_pal", [walls, pale].concat());
+    // Each list of colors is followed by the same list for the bright screen.
+    let seas = [&bright::NIGHT, &bright::BRIGHT];
+    p.halves(
+        "tides",
+        seas.iter().flat_map(|s| art::tide_palettes(s)).flatten(),
+    );
+    p.halves(
+        "ripples",
+        seas.iter().flat_map(|s| art::ripples(s)).flatten(),
+    );
 
     let fog = pack_indexed(&scene::fog(), scene::FOG_W, 13, true);
     p.tiles("fog_tiles", &fog.tiles);
@@ -271,20 +423,46 @@ fn add_layers(p: &mut Pack) -> Result<(), String> {
         (0..1024).map(move |i| fog.map[i / 32 % 16 * 64 + left + i % 32])
     };
     p.halves("fog_map", side(0).chain(side(32)));
-    p.halves("fog_pal", scene::fog_palette());
+    p.halves("fog_pal", bright::FOG.iter().flat_map(|f| bright::fog(*f)));
 
-    let far = pack(&scene::far(), 3, 1);
-    let near = pack(&scene::near(), 5, 4);
-    let base = far.tiles.len();
+    // A clear sky and an overcast one, one above the other.
+    let mut skies = Canvas::new(256, 176);
+    for (i, c) in [scene::far(false), scene::far(true)].iter().enumerate() {
+        for y in 0..88 {
+            for x in 0..256 {
+                if let Some(q) = c.get(x, y) {
+                    skies.set(x, y + i as i32 * 88, q);
+                }
+            }
+        }
+    }
+    let far = pack(&skies, 3, 1);
     let mut tiles = far.tiles.clone();
-    tiles.extend(&near.tiles);
+    tiles.extend(add_town(p, far.tiles.len()));
+    if tiles.len() > 1024 {
+        return Err(format!("panorama needs {} tiles", tiles.len()));
+    }
     p.tiles("pan_tiles", &tiles);
-    p.halves("pan_far", screen(&far, 11, 0, 0));
-    p.halves("pan_near", screen(&near, 11, base as u16, base as u16));
-    p.halves(
-        "pan_pal",
-        far.palettes.iter().chain(&near.palettes).flatten().copied(),
-    );
+    for (i, name) in ["pan_far", "pan_far_gray"].iter().enumerate() {
+        let part = Layer {
+            map: far.map[i * 11 * far.cols..(i + 1) * 11 * far.cols].to_vec(),
+            cols: far.cols,
+            tiles: Vec::new(),
+            palettes: Vec::new(),
+        };
+        p.halves(name, screen(&part, 11, 0, 0));
+    }
+    // Eight palettes for each weather.
+    let mut colors = Vec::new();
+    for weather in 0..3 {
+        for (i, bank) in far.palettes.iter().chain(&p.near).enumerate() {
+            colors.extend(
+                bank.iter()
+                    .map(|c| bgr15(scene::air(rgb(*c), weather, i < 3))),
+            );
+        }
+    }
+    p.halves("pan_pal", both(colors, 0.6, 0.0));
     let water = pack_indexed(&scene::water(), 128, 13, true);
     p.tiles("water_tiles", &water.tiles);
     p.halves(
@@ -298,11 +476,12 @@ fn add_layers(p: &mut Pack) -> Result<(), String> {
             }
         }),
     );
-    p.halves(
-        "water_pal",
-        [0].into_iter().chain(scene::WATER.map(|c| bgr15(hex(c)))),
-    );
-    p.halves("sky", scene::sky(0).into_iter().chain(scene::sky(1)));
+    let mut water = [0; 16];
+    for (w, c) in water[1..].iter_mut().zip(scene::WATER) {
+        *w = bgr15(hex(c));
+    }
+    p.halves("water_pal", both(water, 0.6, 0.0));
+    p.halves("sky", both((0..4).flat_map(scene::sky), 0.6, 0.0));
 
     let mut text = panel(true);
     text.extend(panel(false));
@@ -320,7 +499,13 @@ fn add_layers(p: &mut Pack) -> Result<(), String> {
     );
     p.halves(
         "text_pal",
-        [0].into_iter().chain(PANEL.map(|c| bgr15(hex(c)))),
+        PANEL.iter().flat_map(|set| {
+            let mut bank = [0; 16];
+            for (b, c) in bank[1..].iter_mut().zip(set) {
+                *b = bgr15(hex(*c));
+            }
+            bank
+        }),
     );
     Ok(())
 }
@@ -537,10 +722,12 @@ pub fn preview(dir: &Path) -> Result<(), String> {
         tall = tall.max(c.h);
     }
     for (name, c) in [
-        ("low", art::preview_map(20)),
-        ("high", art::preview_map(112)),
-        ("far", scene::far()),
-        ("near", scene::near()),
+        ("low", art::preview_map(&bright::NIGHT, 20)),
+        ("high", art::preview_map(&bright::NIGHT, 112)),
+        ("low-bright", art::preview_map(&bright::BRIGHT, 20)),
+        ("far", scene::far(false)),
+        ("far-gray", scene::far(true)),
+        ("near", scene::near().0),
         ("sprites", sheet),
     ] {
         std::fs::write(dir.join(format!("{name}.ppm")), ppm(&c)).map_err(|e| e.to_string())?;

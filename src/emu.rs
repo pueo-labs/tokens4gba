@@ -20,6 +20,7 @@ pub const R: u16 = 1 << 11;
 
 const SAVE_RAM: u32 = 0;
 const SYSTEM_RAM: u32 = 2;
+const VIDEO_RAM: u32 = 3;
 
 unsafe extern "C" {
     fn dlopen(file: *const c_char, flags: i32) -> *mut c_void;
@@ -236,6 +237,11 @@ impl Core {
             return &[];
         }
         unsafe { std::slice::from_raw_parts(p, n) }
+    }
+
+    /// Video RAM: tiles and maps, without the palettes.
+    pub fn vram(&self) -> &[u8] {
+        self.region(VIDEO_RAM)
     }
 
     /// External working RAM, 256 KiB from 0x02000000.

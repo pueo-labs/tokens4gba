@@ -4,6 +4,7 @@
 //! and each tide height has its own sixteen colours, so the shoreline creeps
 //! without touching a tile.
 
+use super::bright::Sea;
 use super::paint::{Canvas, Rgb, add, bayer, bgr15, hex, mix, noise, speck};
 use super::rules::{AT, CHANNELS};
 
@@ -178,48 +179,44 @@ pub fn terrain() -> Vec<u8> {
     out
 }
 
-const DEEP: Rgb = hex(0x0d2547);
-
-fn floor_color(e: f32, tide: f32) -> Rgb {
+fn floor_color(s: &Sea, e: f32, tide: f32) -> Rgb {
     let d = tide - e;
     if d >= 0.0 {
-        let shallow = hex(0x347a92);
-        let middle = hex(0x1d5072);
         let water = if d < 60.0 {
-            mix(shallow, middle, d / 60.0)
+            mix(s.shallow, s.middle, d / 60.0)
         } else {
-            mix(middle, DEEP, (d - 60.0) / 110.0)
+            mix(s.middle, s.deep, (d - 60.0) / 110.0)
         };
-        return mix(hex(0x6aa6b8), water, d / 11.0);
+        return mix(s.edge[0], water, d / 11.0);
     }
     if e > 300.0 {
-        return hex(0x1d3a40);
+        return s.land;
     }
     let dry = (-d / 110.0).min(1.0);
-    let mud = mix(hex(0x2c3a4c), hex(0x4d5560), dry);
-    let sand = mix(hex(0x46525f), hex(0x767a74), dry);
+    let mud = mix(s.mud[0], s.mud[1], dry);
+    let sand = mix(s.sand[0], s.sand[1], dry);
     let c = mix(mud, sand, (e - 130.0) / 80.0);
-    mix(hex(0x7fb0bc), c, -d / 9.0)
+    mix(s.edge[1], c, -d / 9.0)
 }
 
 /// Sixteen colours for each of 160 tide heights.
-pub fn tide_palettes() -> Vec<[u16; 16]> {
+pub fn tide_palettes(s: &Sea) -> Vec<[u16; 16]> {
     (0..160)
         .map(|h| {
             std::array::from_fn(|i| match i {
-                0..=3 => bgr15(DEEP),
-                4 => bgr15(floor_color(DEEPEST, h as f32 * 2.0)),
-                _ => bgr15(floor_color(BANDS[i - 4], h as f32 * 2.0)),
+                0..=3 => bgr15(s.deep),
+                4 => bgr15(floor_color(s, DEEPEST, h as f32 * 2.0)),
+                _ => bgr15(floor_color(s, BANDS[i - 4], h as f32 * 2.0)),
             })
         })
         .collect()
 }
 
 /// Ripple colours over eight steps for indexes 1 to 3.
-pub fn ripples() -> Vec<[u16; 4]> {
+pub fn ripples(s: &Sea) -> Vec<[u16; 4]> {
     let steps = [0.0, 0.25, 0.6, 1.0, 0.7, 0.35, 0.1, 0.0];
     (0..8)
-        .map(|s| std::array::from_fn(|i| bgr15(mix(DEEP, hex(0x3b719a), steps[(s + i * 3) % 8]))))
+        .map(|n| std::array::from_fn(|i| bgr15(mix(s.deep, s.crest, steps[(n + i * 3) % 8]))))
         .collect()
 }
 
@@ -613,13 +610,13 @@ fn light(c: &Canvas, lamps: &[Lamp]) -> Canvas {
 }
 
 /// Draw the harbor as the cartridge would show it at a tide height.
-pub fn preview_map(tide: usize) -> Canvas {
-    let pal = &tide_palettes()[tide];
+pub fn preview_map(s: &Sea, tide: usize) -> Canvas {
+    let pal = &tide_palettes(s)[tide];
     let sea = terrain();
     let mut out = Canvas::new(MAP_W, MAP_H);
     for (i, v) in sea.iter().enumerate() {
         let p = if *v < 4 {
-            ripples()[2][*v as usize]
+            ripples(s)[2][*v as usize]
         } else {
             pal[*v as usize]
         };

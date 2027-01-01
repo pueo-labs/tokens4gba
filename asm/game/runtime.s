@@ -57,22 +57,11 @@ reset:
     ldr r1, =d_text_map
     mov r2, #0x800
     bl copy
-    ldr r0, =pal_source + 0x200
-    ldr r1, =d_obj_pal
-    mov r2, #0x200
-    bl copy
-    ldr r0, =pal_source + 15 * 32
-    ldr r1, =d_text_pal
-    mov r2, #16
-    bl copy
-    ldr r0, =pal_source + 14 * 32
-    ldr r1, =0x63bf0000         @ haze tones: warm white over clear
-    str r1, [r0], #4
-    ldr r1, =0x00005b5d
-    str r1, [r0]
-
     bl sound_start
     bl save_load
+    ldr r0, =loading
+    mov r1, #1
+    str r1, [r0]
 
     ldr r0, =0x03007ffc
     ldr r1, =interrupt
@@ -88,9 +77,6 @@ reset:
     gst r0, scene
     bl enter_scene
     gset fade_dir, 1
-    ldr r0, =loading
-    mov r1, #0
-    str r1, [r0]
 
 main_loop:
     ldr r4, =ready
@@ -106,8 +92,7 @@ main_loop:
     add r1, r1, r0
     gst r1, seed
     bl read_keys
-    bl song_step
-    bl mix
+    bl sound_frame
     bl fade_step
     gld r0, scene
     ldr r1, =scene_steps
@@ -122,12 +107,42 @@ main_loop:
     subs r0, r0, #160
     addmi r0, r0, #228
     gst r0, spent
+    ldr r2, =loading            @ a load spans several dark frames: not counted
+    ldr r3, [r2]
+    cmp r3, #0
+    mov r3, #0
+    str r3, [r2]
+    bne 3f
     gld r1, busy
     cmp r0, r1
     strgt r0, [r11, #g_busy]
+3:
     mov r0, #1
     str r0, [r4]
     b main_loop
+.ltorg
+
+@ One frame of sound into the half of the buffer that is not playing.
+sound_frame:
+    push {lr}
+    ldr r0, =half
+    ldr r1, [r0]
+    ldr r0, =mixed
+    str r1, [r0]
+    bl song_step
+    bl mix
+    pop {lr}
+    bx lr
+
+@ Called between the parts of a load, so that the music never stalls.
+fn breathe
+    ldr r0, =half
+    ldr r0, [r0]
+    ldr r1, =mixed
+    ldr r1, [r1]
+    cmp r0, r1
+    bne sound_frame
+    bx lr
 .ltorg
 
 .balign 4
@@ -158,6 +173,48 @@ fn read_keys
     orrge r2, r2, r3
     gst r12, held
     gst r2, new
+    bx lr
+
+@ Colors that every scene shares: sprites, panel and haze.
+base_colors:
+    push {lr}
+    ldr r0, =pal_source + 0x200
+    ldr r1, =d_obj_pal
+    for_screen r1, 0x200
+    mov r2, #0x200
+    bl copy
+    ldr r0, =pal_source + 15 * 32
+    ldr r1, =d_text_pal
+    for_screen r1, 32
+    mov r2, #32
+    bl copy
+    ldr r0, =pal_source + 14 * 32
+    ldr r1, =0x63bf0000         @ haze tones: warm white over clear
+    str r1, [r0], #4
+    ldr r1, =0x00005b5d
+    str r1, [r0]
+    pop {lr}
+    bx lr
+
+@ The other screen: load every color again. No tile changes.
+fn switch_screen
+    push {lr}
+    gld r0, sv_screen
+    cmp r0, #2
+    movne r0, #2
+    moveq r0, #1
+    gst r0, sv_screen
+    b 3f
+fn repaint
+    push {lr}
+3:  bl base_colors
+    gld r0, scene
+    cmp r0, #SC_PLAY
+    bne 1f
+    bl play_colors
+    b 2f
+1:  bl pan_colors
+2:  pop {lr}
     bx lr
 
 @ r0 = scene to fade into.
@@ -199,8 +256,6 @@ fn fade_step
     gst r0, scene
     bl enter_scene
     gset fade_dir, 1
-    mov r0, #0
-    str r0, [r4]
 1:  pop {r4, lr}
     bx lr
 
@@ -211,12 +266,15 @@ fn enter_scene
     gst r0, timer
     gst r0, page
     gst r0, row
+    gst r0, top
     gst r0, face
     gst r0, flash
+    gst r0, strike
     ldr r1, =ambient_to
     str r0, [r1]
     bl hide_panel
     bl blank_text
+    bl base_colors
     gld r0, scene
     ldr r1, =scene_starts
     ldr r0, [r1, r0, lsl #2]
@@ -258,6 +316,7 @@ loading:    .space 4
 dark:       .space 4
 back:       .space 4            @ which line tables are being built
 half:       .space 4            @ which half of the sound buffer plays now
+mixed:      .space 4            @ which half was filled last
 panel_want: .space 4
 panel_now:  .space 4
 hd_window:  .space 4
@@ -269,7 +328,7 @@ io_copy:    .space 0x58
 sprite_n:   .space 4
 sprites:    .space 1024
 window_rows: .space 2 * 328
-scroll_rows: .space 2 * 1304
+scroll_rows: .space 2 * 1960
 sky_rows:   .space 324
 
 .section .state, "aw", %nobits
@@ -280,6 +339,6 @@ pal_source: .space 1024         @ colours before fading
 pal_ready:  .space 1024         @ colours for the next blank
 panel_tiles: .space 4800
 words_buf:  .space 384
-save_buf:   .space 160
+save_buf:   .space 256
 sound_buf:  .space 608 + 32
 .text

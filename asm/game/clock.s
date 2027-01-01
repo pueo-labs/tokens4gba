@@ -30,26 +30,13 @@ fn harbor_reset
     gld r0, night
     ldrb r0, [r0, #0x5a0]
     gst r0, nreq
+    gst r2, ask
     bl call_out
     bl come_aboard
+    bl lamp_lit
+    gst r0, lit
     pop {r4, lr}
     bx lr
-
-@ r4 = request record, r5 = its state, r6 = number. Walks every request.
-.macro each_request
-    gld r4, night
-    add r4, r4, #0x500
-    add r5, r11, #g_seats
-    mov r6, #0
-.endm
-.macro next_request label
-    add r4, r4, #16
-    add r5, r5, #4
-    add r6, r6, #1
-    gld r0, nreq
-    cmp r6, r0
-    blo \label
-.endm
 
 @ Passengers whose time has come start to wait.
 call_out:
@@ -64,6 +51,10 @@ call_out:
     bhi 2f
     mov r0, #WAITING
     str r0, [r5]
+    gld r0, ask                 @ tell them if there is no seat
+    mov r1, #1
+    orr r0, r0, r1, lsl r6
+    gst r0, ask
     mov r0, r6, lsl #8
     orr r0, r0, #EV_CALLS
     bl tell
@@ -91,8 +82,16 @@ come_aboard:
     subs r2, r2, #1
     bne 3b
     cmp r0, #2
-    bhs 2f
-    mov r0, #ABOARD
+    blo 4f
+    gld r0, ask
+    mov r0, r0, lsr r6
+    tst r0, #1
+    beq 2f
+    mov r0, r6, lsl #8
+    orr r0, r0, #EV_FULL
+    bl tell
+    b 2f
+4:  mov r0, #ABOARD
     str r0, [r5]
     mov r0, r6, lsl #8
     orr r0, r0, #EV_BOARDS
@@ -101,9 +100,78 @@ come_aboard:
     pop {r4-r6, lr}
     bx lr
 
+@ The one landing rule, for direct orders and for turns alike.
+@ r4 = request, r7 = berth. Returns r0 = 0, or why they stay aboard.
+lands:
+    push {lr}
+    ldrb r0, [r4, #1]           @ the berth on the card
+    cmp r0, r7
+    beq 1f
+    ldrb r1, [r4, #3]
+    cmp r1, #0
+    movne r0, #ONLY
+    bne 9f
+    ldr r0, =d_serves           @ or another for the same reason
+    ldrb r0, [r0, r7]
+    ldrb r1, [r4, #2]
+    mov r0, r0, lsr r1
+    tst r0, #1
+    moveq r0, #KIND
+    beq 9f
+1:  ldrb r1, [r4, #2]           @ East Pier is the medic's until the quay floods
+    cmp r7, #EAST
+    bne 8f
+    cmp r1, #0
+    beq 8f
+    gld r0, now
+    bl crew_level
+    cmp r0, #SPRING
+    movlo r0, #KEPT
+    blo 9f
+8:  mov r0, #0
+9:  pop {lr}
+    bx lr
+
+@ The reason the order slip opens on. r0 = berth. Returns r0 = reason.
+@ Best first: aboard for that berth, aboard and could land there, waiting
+@ there, aboard at all, and going home when there is nobody.
+fn crew_reason
+    push {r4-r9, lr}
+    mov r7, r0
+    mov r8, #0                  @ how good the best so far is
+    mov r9, #2
+    each_request
+1:  ldr r0, [r5]
+    cmp r0, #WAITING
+    bne 2f
+    ldrb r0, [r4]
+    cmp r0, r7
+    moveq r1, #2
+    beq 4f
+    b 5f
+2:  cmp r0, #ABOARD
+    bne 5f
+    ldrb r0, [r4, #1]
+    cmp r0, r7
+    moveq r1, #4
+    beq 4f
+    bl lands
+    cmp r0, #0
+    moveq r1, #3
+    movne r1, #1
+4:  cmp r1, r8
+    movhi r8, r1
+    ldrbhi r9, [r4, #2]
+5:  next_request 1b
+    mov r0, r9
+    pop {r4-r9, lr}
+    bx lr
+
 @ The ferry has reached its berth.
 dock:
     push {r4-r8, lr}
+    mvn r0, #0
+    gst r0, ask
     gld r0, node
     mov r0, r0, lsl #8
     orr r0, r0, #EV_DOCKS
@@ -113,30 +181,25 @@ dock:
 1:  ldr r0, [r5]
     cmp r0, #ABOARD
     bne 2f
-    ldrb r0, [r4, #1]           @ where they asked to go
-    mov r8, #3
-    cmp r0, r7
+    bl lands
+    cmp r0, #0
     beq 3f
-    mov r8, #2                  @ or a fair exchange under your order
-    gld r1, dest
-    gld r2, o_place
+    mov r0, r0, lsl #16
+    orr r0, r0, r6, lsl #8
+    orr r0, r0, #EV_STAYS
+    bl tell
+    b 2f
+3:  ldrb r0, [r4, #1]
+    cmp r0, r7
+    mov r8, #2                  @ near enough
+    moveq r8, #3                @ where they asked to go
+    gld r1, o_place
+    gld r2, dest
     cmp r1, r2
-    beq 2f
-    cmp r2, r0
-    bne 2f
-    ldrb r1, [r4, #3]
-    cmp r1, #0
-    bne 2f
-    ldrb r1, [r4, #2]
-    gld r2, o_why
-    cmp r1, r2
-    bne 2f
-    ldr r0, =d_serves
-    ldrb r0, [r0, r7]
-    mov r0, r0, lsr r1
-    tst r0, #1
-    beq 2f
-3:  ldrh r0, [r4, #8]
+    beq 4f
+    cmp r1, r0
+    moveq r8, #3                @ or a turn they were told of beforehand
+4:  ldrh r0, [r4, #8]
     gld r1, now
     cmp r1, r0
     movhi r8, #1                @ late
@@ -155,10 +218,13 @@ dock:
     ldrb r0, [r4, #4]
     cmp r0, #0
     beq 2f
+    bl lamp_lit                 @ was it dark until now?
+    eor r0, r0, #1
+    mov r0, r0, lsl #8
+    orr r0, r0, #EV_RELIT
+    bl tell
     mov r0, #1
     gst r0, relit
-    mov r0, #EV_RELIT
-    bl tell
 2:  next_request 1b
     gset dest, NOWHERE
     pop {r4-r8, lr}
@@ -204,6 +270,13 @@ decide:
     mov r0, r0, lsl #8
     orr r0, r0, #EV_STOPS
     bl tell
+    gld r0, node                @ at a mark she has to anchor before she can ask
+    cmp r0, #PLACES
+    blo 9f
+    gst r0, next
+    mov r0, #ANCHOR
+    gst r0, left
+    gst r0, leg
     b 9f
 3:  cmp r0, #HOLD
     bne 4f
@@ -315,6 +388,19 @@ fn harbor_tick
     gld r0, now
     add r0, r0, #1
     gst r0, now
+    mov r1, #0
+    gst r1, ask
+    gld r4, lit
+    bl lamp_lit
+    gst r0, lit
+    cmp r0, r4                  @ it has just gone out
+    mov r0, #EV_DARK
+    bllo tell
+    gld r0, now
+    ldr r1, =LAST_CALL
+    cmp r0, r1
+    mov r0, #EV_LAST
+    bleq tell
     bl call_out
     gld r0, left
     cmp r0, #0
