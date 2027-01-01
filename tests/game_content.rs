@@ -1,0 +1,258 @@
+//! Words, pictures, header and save, checked without running the cartridge.
+
+#[path = "support/game.rs"]
+mod support;
+
+use ferry::game::build::{HEADER, Header, supply_logo, write_header};
+use ferry::game::font;
+use ferry::game::nights::{Shift, campaign, open_water};
+use ferry::game::save::{COPY, Save};
+use ferry::game::text::{LINES, PLACES, width, wrap};
+use ferry::rom::{HeaderState, LogoState, inspect_rom};
+use support::cart;
+
+const PLAIN: usize = 224;
+const WITH_FACE: usize = 189;
+/// The round A key sits over the end of the third line.
+const KEY: usize = 18;
+
+fn line(name: &str) -> &'static str {
+    LINES.iter().find(|l| l.0 == name).expect(name).1
+}
+
+/// The widest thing each blank can hold, except the message blanks.
+fn fill(s: &str, messages: [&str; 4]) -> String {
+    let place = |s: &str| {
+        let mut c = s.chars();
+        c.next()
+            .map(|a| a.to_uppercase().chain(c).collect::<String>())
+            .unwrap_or_default()
+    };
+    let widest = PLACES
+        .map(place)
+        .into_iter()
+        .max_by_key(|p| width(p))
+        .expect("places");
+    s.chars().fold(String::new(), |mut out, c| {
+        match c as u32 {
+            0x10..0x14 => out.push_str(&widest),
+            0x14..0x18 => out.push_str("00:00"),
+            0x18..0x1c => out.push_str("88"),
+            i @ 0x1c..0x20 => out.push_str(messages[i as usize - 0x1c]),
+            _ => out.push(c),
+        }
+        out
+    })
+}
+
+fn fits(s: &str, room: usize, key: bool) -> Result<(), String> {
+    let lines = wrap(s, room);
+    let wide = lines.iter().map(|l| width(l.trim_end())).max().unwrap_or(0);
+    let last = lines.get(2).map_or(0, |l| width(l.trim_end()));
+    if lines.len() > 3 {
+        Err(format!("{} lines: {s:?}", lines.len()))
+    } else if wide > room {
+        Err(format!("{wide} dots wide: {s:?}"))
+    } else if key && last > room - KEY {
+        Err(format!("runs under the key: {s:?}"))
+    } else {
+        Ok(())
+    }
+}
+
+fn shifts() -> Vec<Shift> {
+    let mut all = campaign();
+    all.extend(open_water());
+    all
+}
+
+#[test]
+fn every_line_fits_the_panel_at_its_widest() {
+    let mut bad = Vec::new();
+    let mut check = |s: String, room, key| bad.extend(fits(&s, room, key).err());
+    let all = shifts();
+    let names: Vec<&str> = all
+        .iter()
+        .flat_map(|s| s.fares.iter().map(|f| f.name.as_str()))
+        .collect();
+    let name = names.iter().max_by_key(|n| width(n)).expect("names");
+    let why = ["WHY", "WHY1", "WHY2", "WHY3"].map(line);
+    let unless = ["UNLESS", "UNLESS1", "UNLESS2", "UNLESS3"].map(line);
+    let widest = |v: &[&'static str]| *v.iter().max_by_key(|s| width(s)).expect("lines");
+    // Said by the mate, beside her picture, and waiting for the A key.
+    for n in [
+        "GO", "GO_SLOW", "GO_WARY", "DIVERT1", "DIVERT2", "DIVERT3", "WAIT", "NO1", "NO2", "NO3",
+        "NO4", "NO5", "TRY1", "TRY2", "TRY3", "TURN1", "TURN2", "TURN3", "STOP1", "STOP2", "STOP3",
+        "STOP4", "HOLDS", "HALTS", "DOCKS", "CALLS", "BOARDS", "LANDS1", "LANDS2", "LANDS3",
+        "RELIT", "TURNED", "THINK", "THINK1", "THINK2", "END1", "END2", "END3", "GOLD", "FAIR",
+        "THIN",
+    ] {
+        check(fill(line(n), [name, widest(&why), "", ""]), WITH_FACE, true);
+    }
+    for n in [
+        "CREDIT",
+        "CREDIT1",
+        "CREDIT2",
+        "DAMAGED",
+        "OVER",
+        "PAUSED",
+        "OPEN_SHUT",
+        "OPEN_MENU",
+        "MENU_NEW",
+    ] {
+        check(fill(line(n), [""; 4]), PLAIN, false);
+    }
+    check(
+        fill(line("SLIP"), ["", widest(&why), widest(&unless), ""]),
+        PLAIN,
+        false,
+    );
+    let open = fill(line("OPEN_MENU"), [""; 4]);
+    for s in &all {
+        check(fill(line("NIGHT"), [&s.title, "", "", ""]), PLAIN, false);
+        for third in [line("OPEN_SHUT"), &open] {
+            check(fill(line("MENU"), [&s.title, third, "", ""]), PLAIN, false);
+        }
+        for b in &s.brief {
+            check((*b).into(), WITH_FACE, true);
+        }
+        for end in [s.won, s.lost, line("RECORD")] {
+            check(fill(line("CARD"), ["", "", "", end]), WITH_FACE, true);
+        }
+        for f in &s.fares {
+            for n in ["WAITS", "RIDES"] {
+                check(fill(line(n), [&f.name, "", "", &f.card]), PLAIN, false);
+            }
+        }
+    }
+    for n in [
+        "PLACE", "PLACE1", "PLACE2", "PLACE3", "PLACE4", "PLACE5", "PLACE6",
+    ] {
+        check(fill(line("NOTE"), ["", line(n), "", ""]), PLAIN, false);
+    }
+    // The log shows three entries at once, so each has to stay on one line.
+    for (n, l) in LINES.iter().filter(|(n, _)| n.starts_with("LOG_")) {
+        let s = fill(l, ["", name, "", ""]);
+        if wrap(&s, PLAIN).len() != 1 {
+            check(format!("{n} {s}\n\n\n\n"), PLAIN, false);
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_line_that_is_too_long_is_caught() {
+    assert!(fits(&"fog ".repeat(60), PLAIN, false).is_err());
+    assert!(fits(&"w".repeat(80), PLAIN, false).is_err());
+}
+
+#[test]
+fn words_use_only_glyphs_we_have_and_plain_marks() {
+    let all = shifts();
+    let mut texts: Vec<&str> = LINES.iter().map(|l| l.1).collect();
+    for s in &all {
+        texts.extend(
+            s.fares
+                .iter()
+                .flat_map(|f| [f.name.as_str(), f.card.as_str()]),
+        );
+        texts.extend(&s.brief);
+        texts.extend([s.title.as_str(), s.won, s.lost]);
+    }
+    for t in &texts {
+        for c in t.chars().filter(|c| *c >= ' ') {
+            assert!(c.is_ascii() && font::has(c), "{c:?} in {t:?}");
+        }
+        let (on, off) = (t.matches('\x01').count(), t.matches('\x02').count());
+        assert_eq!(on, off, "a highlight is left open in {t:?}");
+    }
+    assert!(!font::has('\u{2014}') && !font::has('\u{1f6a2}'));
+}
+
+#[test]
+fn the_card_tells_the_truth_about_other_berths() {
+    for s in shifts() {
+        for f in &s.fares {
+            let only = f.card.contains("Only") || f.card.contains("only");
+            assert_eq!(
+                only, f.request.strict,
+                "{}: {} {:?}",
+                s.title, f.name, f.card
+            );
+        }
+    }
+}
+
+#[test]
+fn the_header_is_one_a_console_accepts_once_the_logo_is_in() {
+    let rom = &cart().rom;
+    let h = inspect_rom(rom).unwrap();
+    assert_eq!(
+        (h.header, h.logo),
+        (HeaderState::CheckedComplement, LogoState::Blank)
+    );
+    assert_eq!(&rom[0xa0..0xb3], b"NIGHT FERRY\0ZNFEPL\x96");
+    assert!(
+        rom.windows(10).any(|w| w == b"SRAM_V113\0"),
+        "no save type string"
+    );
+
+    // A wrong checksum is what a console stops at.
+    let mut wrong = rom.clone();
+    wrong[0xbd] ^= 1;
+    assert!(inspect_rom(&wrong).is_err());
+
+    // Supplying a logo touches nothing else.
+    let mut with = rom.clone();
+    supply_logo(&mut with, &[0x5a; 156]).unwrap();
+    assert_eq!(&with[0x04..0xa0], &[0x5a; 156]);
+    assert_eq!((&with[..4], &with[0xa0..]), (&rom[..4], &rom[0xa0..]));
+    assert_eq!(
+        inspect_rom(&with).unwrap().logo,
+        LogoState::PresentUnchecked
+    );
+    assert!(supply_logo(&mut with, &[0; 156]).is_err(), "a blank logo");
+    assert!(supply_logo(&mut with, &[1; 20]).is_err(), "a short file");
+    assert!(supply_logo(&mut with, rom).is_err(), "our own blank image");
+    assert!(
+        write_header(
+            &mut with,
+            &Header {
+                title: "far too long a name",
+                ..HEADER
+            }
+        )
+        .is_err()
+    );
+    assert!(
+        write_header(
+            &mut with,
+            &Header {
+                code: "zz",
+                ..HEADER
+            }
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn saves_read_back_and_damage_is_noticed() {
+    let mut s = Save::at_night(5);
+    s.set("sv_turn", 9);
+    let ram = s.image();
+    assert_eq!(Save::read(&ram), Some(s));
+    for at in [0, 4, 77, 155] {
+        let mut bad = ram.clone();
+        bad[COPY + at] ^= 1;
+        assert_eq!(Save::read(&bad), None, "byte {at}");
+    }
+    assert_eq!(Save::read(&[0xff; 0x8000]), None);
+}
+
+#[test]
+fn the_build_gives_the_same_image_twice() {
+    let first = cart().rom.clone();
+    ferry::game::build::build().unwrap();
+    assert!(std::fs::read(ferry::game::build::IMAGE).unwrap() == first);
+}

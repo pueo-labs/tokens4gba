@@ -496,9 +496,9 @@ fn puff(frame: i32) -> Canvas {
         for x in 0..8 {
             let d = (x as f32 - 3.5).hypot(y as f32 - 3.5);
             let r = 1.5 + frame as f32 * 0.75;
-            // Each step is wider and thinner than the last.
-            if d < r && bayer(x, y) > frame as f32 * 0.24 - 0.05 {
-                let tone = [0xffffff, 0x8f9cc0, 0x8f9cc0, 0x5f74ac][frame as usize];
+            // Each step is wider and darker than the last.
+            if d < r {
+                let tone = [0xffffff, 0x8f9cc0, 0x5f74ac, 0x3c4a78][frame as usize];
                 c.set(x, y, hex(tone));
             }
         }

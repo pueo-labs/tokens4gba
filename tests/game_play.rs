@@ -197,7 +197,7 @@ fn the_log_survives_power_off(t: &Table) {
     let c = t.menu(Some(&ram));
     assert_eq!(field(&c, "sv_night"), 1);
     assert_eq!(field(&c, "sv_stars"), 3);
-    assert_eq!(field(&c, "damaged"), 0);
+    assert_eq!(field(&c, "page"), 1);
 }
 
 fn a_torn_save_costs_one_night_at_most(t: &Table) {
@@ -214,7 +214,7 @@ fn a_torn_save_costs_one_night_at_most(t: &Table) {
         torn[COPY + cut..COPY + 156].fill(0xff);
         let c = t.menu(Some(&torn));
         assert_eq!(field(&c, "sv_night"), 2, "cut at {cut}");
-        assert_eq!(field(&c, "damaged"), 0);
+        assert_eq!(field(&c, "page"), 1);
     }
     // One wrong bit anywhere is enough.
     let mut flipped = ram.clone();
@@ -223,10 +223,10 @@ fn a_torn_save_costs_one_night_at_most(t: &Table) {
     // Both gone: a fresh log, and the player is told.
     flipped[60] ^= 4;
     let c = t.menu(Some(&flipped));
-    assert_eq!((field(&c, "sv_night"), field(&c, "damaged")), (0, 1));
+    assert_eq!((field(&c, "sv_night"), field(&c, "page")), (0, 3));
     // A new cartridge is not a damaged one.
     let c = t.menu(Some(&[0xff; 0x8000]));
-    assert_eq!((field(&c, "sv_night"), field(&c, "damaged")), (0, 0));
+    assert_eq!((field(&c, "sv_night"), field(&c, "page")), (0, 1));
 }
 
 fn restless_hands_never_drop_a_frame(t: &Table) {

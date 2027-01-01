@@ -38,7 +38,8 @@ struct Screen {
     format: u32,
     width: usize,
     height: usize,
-    rgb: Vec<u8>,
+    pitch: usize,
+    raw: Vec<u8>,
     audio: Vec<i16>,
     pad: u16,
 }
@@ -47,7 +48,8 @@ static SCREEN: Mutex<Screen> = Mutex::new(Screen {
     format: 0,
     width: 0,
     height: 0,
-    rgb: Vec::new(),
+    pitch: 0,
+    raw: Vec::new(),
     audio: Vec::new(),
     pad: 0,
 });
@@ -73,28 +75,33 @@ extern "C" fn video(data: *const c_void, width: u32, height: u32, pitch: usize) 
         return;
     }
     let mut s = screen();
-    let (w, h) = (width as usize, height as usize);
-    s.width = w;
-    s.height = h;
-    let format = s.format;
-    s.rgb.clear();
-    for y in 0..h {
-        let row = unsafe { data.cast::<u8>().add(y * pitch) };
-        for x in 0..w {
-            let rgb = if format == 1 {
-                let v = unsafe { row.add(x * 4).cast::<u32>().read_unaligned() };
-                [(v >> 16) as u8, (v >> 8) as u8, v as u8]
-            } else {
-                let v = unsafe { row.add(x * 2).cast::<u16>().read_unaligned() };
-                let five = |v: u16| ((v & 31) << 3 | (v & 31) >> 2) as u8;
-                if format == 2 {
-                    [five(v >> 11), five(v >> 6), five(v)]
-                } else {
-                    [five(v >> 10), five(v >> 5), five(v)]
+    (s.width, s.height, s.pitch) = (width as usize, height as usize, pitch);
+    let bytes = pitch * height as usize;
+    s.raw.clear();
+    s.raw
+        .extend_from_slice(unsafe { std::slice::from_raw_parts(data.cast(), bytes) });
+}
+
+impl Screen {
+    /// The last frame as RGB. Most frames are never looked at, so this waits
+    /// until somebody asks.
+    fn rgb(&self) -> Vec<u8> {
+        let five = |v: u16| ((v & 31) << 3 | (v & 31) >> 2) as u8;
+        let mut out = Vec::with_capacity(self.width * self.height * 3);
+        for row in self.raw.chunks(self.pitch.max(1)) {
+            if self.format == 1 {
+                for p in row[..self.width * 4].chunks(4) {
+                    out.extend([p[2], p[1], p[0]]);
                 }
-            };
-            s.rgb.extend(rgb);
+                continue;
+            }
+            let green = if self.format == 2 { 6 } else { 5 };
+            for p in row[..self.width * 2].chunks(2) {
+                let v = u16::from_le_bytes([p[0], p[1]]);
+                out.extend([five(v >> (green + 5)), five(v >> green), five(v)]);
+            }
         }
+        out
     }
 }
 
@@ -143,7 +150,8 @@ impl Core {
             format: 0,
             width: 0,
             height: 0,
-            rgb: Vec::new(),
+            pitch: 0,
+            raw: Vec::new(),
             audio: Vec::new(),
             pad: 0,
         };
@@ -251,7 +259,7 @@ impl Core {
         Picture {
             width: s.width,
             height: s.height,
-            rgb: s.rgb.clone(),
+            rgb: s.rgb(),
         }
     }
 

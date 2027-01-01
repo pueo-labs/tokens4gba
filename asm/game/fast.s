@@ -395,9 +395,9 @@ fn mirror_rows
     and r0, r0, #255
     mov r0, r0, lsl #1
     ldrsh r0, [r4, r0]
-    add r1, r6, #10
+    add r1, r6, #20
     mul r0, r1, r0
-    mov r0, r0, asr #11
+    mov r0, r0, asr #12
     rsb r1, r9, r6, lsl #4
     add r1, r1, r6, lsl #2
     and r1, r1, #255

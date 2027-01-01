@@ -119,20 +119,23 @@ pan_frame:
     and r0, r0, #255
     mov r0, r0, lsl #1
     ldrsh r4, [r1, r0]          @ how far sideways the beam points
-    ldr r5, =280
+    ldr r5, =420
     mul r5, r4, r5
     mov r5, r5, asr #8
     bl back_window
     mov r6, #0
 1:  subs r1, r6, #30
     rsbmi r1, r1, #0
+    mul r2, r1, r1              @ the far end is round
     add r1, r1, r1, lsl #2      @ five pixels out for each line up or down
     cmp r5, #0
+    subge r2, r5, r2, asr #4
+    addlt r2, r5, r2, asr #4
     movge r0, #204
     addge r0, r0, r1
-    addge r1, r5, #204
+    addge r1, r2, #204
     rsblt r1, r1, #204
-    addlt r0, r5, #204
+    addlt r0, r2, #204
     cmp r0, #0
     movlt r0, #0
     cmp r1, #240
@@ -242,7 +245,7 @@ title_step:
     mov r4, #0
 2:  mov r0, r4, lsl #5
     add r0, r0, #20
-    add r1, r5, #31
+    add r1, r5, #38
     ldr r2, =S_subtitle
     ldr r3, =T_subtitle
     add r3, r3, r4, lsl #3
