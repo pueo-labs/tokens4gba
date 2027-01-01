@@ -245,7 +245,8 @@ fn add_music(p: &mut Pack) {
     );
     let (mut rows, mut songs) = (Vec::new(), Vec::new());
     for s in music::songs() {
-        songs.extend([rows.len() as u32, s.rows.len() as u32]);
+        let first = rows.len() / (music::CHANNELS * 3);
+        songs.extend([first as u32, s.rows.len() as u32]);
         songs.push(u32::from(s.frames[0]) | u32::from(s.frames[1]) << 8);
         songs.push(s.loops.into());
         for step in s.rows.iter().flatten() {

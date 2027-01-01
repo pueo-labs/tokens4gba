@@ -33,7 +33,7 @@ const LOGO: [u32; 15] = [
     0xe8f4ff, 0xa8c8f0, 0x6c94d0, 0x3f60a0, 0x26396c, 0xff7058,
 ];
 const GLOW: [u32; 15] = [
-    0x2a2030, 0x3c2a34, 0x503638, 0x68443c, 0x805440, 0x9c6846, 0xb87e4e, 0xd4965a, 0xecb06a,
+    0x14243e, 0x262c42, 0x443a44, 0x624844, 0x805440, 0x9c6846, 0xb87e4e, 0xd4965a, 0xecb06a,
     0xffca80, 0xffe0a0, 0x1c3a60, 0x2c5484, 0x4a7cb0, 0x8ab4dc,
 ];
 
@@ -495,8 +495,9 @@ fn puff(frame: i32) -> Canvas {
     for y in 0..8 {
         for x in 0..8 {
             let d = (x as f32 - 3.5).hypot(y as f32 - 3.5);
-            let r = 1.6 + frame as f32 * 0.7;
-            if d < r && d > r - 1.9 && bayer(x, y) > frame as f32 * 0.2 {
+            let r = 1.5 + frame as f32 * 0.75;
+            // Each step is wider and thinner than the last.
+            if d < r && bayer(x, y) > frame as f32 * 0.24 - 0.05 {
                 let tone = [0xffffff, 0x8f9cc0, 0x8f9cc0, 0x5f74ac][frame as usize];
                 c.set(x, y, hex(tone));
             }

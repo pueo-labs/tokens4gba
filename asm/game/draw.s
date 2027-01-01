@@ -236,18 +236,18 @@ draw_board:
     gld r6, night
     add r6, r6, #0x500
     mov r7, #10
-    mov r8, #5
+    mov r8, #3
 1:  ldr r0, [r5], #4
     cmp r0, #ABOARD
     bne 2f
     ldrb r3, [r6, #2]
-    ldr r2, =T_icon
-    add r3, r3, r2
-    ldr r2, =S_icon
+    ldr r2, =T_bubble
+    add r3, r2, r3, lsl #2
+    ldr r2, =S_bubble
     mov r0, r8
     mov r1, #18
     bl sprite
-    add r8, r8, #11
+    add r8, r8, #17
 2:  add r6, r6, #16
     subs r7, r7, #1
     bne 1b

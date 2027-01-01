@@ -116,17 +116,17 @@ pub const LINES: &[(&str, &str)] = &[
         "Understood. I will lie at the next mark and wait for you.",
     ),
     ("DOCKS", "Alongside at \x01\x10\x02."),
-    ("CALLS", "\x01\x1c\x02 is waiting at \x11."),
-    ("BOARDS", "\x01\x1c\x02 is aboard, for \x11."),
+    ("CALLS", "\x01\x1c\x02, waiting at \x11."),
+    ("BOARDS", "\x01\x1c\x02 aboard, for \x11."),
     (
         "LANDS1",
-        "\x01\x1c\x02 is ashore at \x11. Late, but ashore.",
+        "\x01\x1c\x02 ashore at \x11. Late, but ashore.",
     ),
     (
         "LANDS2",
-        "\x01\x1c\x02 is ashore at \x11. Near enough, and in good time.",
+        "\x01\x1c\x02 ashore at \x11. Near enough, and in good time.",
     ),
-    ("LANDS3", "\x01\x1c\x02 is ashore at \x11, in good time."),
+    ("LANDS3", "\x01\x1c\x02 ashore at \x11, in good time."),
     ("RELIT", "Look up, Dispatch. \x01The light is back.\x02"),
     ("TURNED", "Right you are. Forget I spoke."),
     // Order slip.
