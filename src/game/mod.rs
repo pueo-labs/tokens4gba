@@ -1,0 +1,18 @@
+//! Night Ferry Dispatch: everything the host makes for the cartridge.
+//!
+//! The cartridge program is ARM assembly in `asm/game`. This module holds the
+//! Rust reference for its rules, and it draws, composes and packs the content.
+//! None of this code runs on the handheld.
+
+pub mod art;
+pub mod build;
+pub mod font;
+pub mod layout;
+pub mod music;
+pub mod nights;
+pub mod paint;
+pub mod robot;
+pub mod rules;
+pub mod scene;
+pub mod sprites;
+pub mod text;

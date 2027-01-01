@@ -1,0 +1,529 @@
+//! Harbor rules, the crew agent's policy and the minute clock.
+//!
+//! This is the reference for `asm/game/crew.s` and `asm/game/clock.s`. The
+//! tests run the ARM code against it. It also proves that nights can be won.
+
+/// Berths come first, then the buoys where channels meet.
+pub const PLACES: usize = 7;
+pub const NODES: usize = 11;
+pub const QUAY: u8 = 0;
+pub const INFIRMARY: u8 = 1;
+pub const EAST: u8 = 2;
+pub const FORT: u8 = 3;
+pub const MARSH: u8 = 4;
+pub const LIGHT: u8 = 5;
+pub const HALT: u8 = 6;
+pub const NOWHERE: u8 = 255;
+
+/// Map position of every node.
+pub const AT: [(u8, u8); NODES] = [
+    (62, 94),
+    (88, 26),
+    (186, 56),
+    (128, 116),
+    (54, 168),
+    (204, 132),
+    (150, 184),
+    (104, 64),
+    (146, 76),
+    (98, 148),
+    (178, 158),
+];
+
+pub const DOCTOR: u8 = 0;
+pub const TRAIN: u8 = 1;
+pub const HOME: u8 = 2;
+pub const CARGO: u8 = 3;
+
+/// What each berth is good for, one bit per reason.
+pub const SERVES: [u8; PLACES] = [
+    1 << TRAIN | 1 << HOME | 1 << CARGO,
+    1 << DOCTOR,
+    1 << DOCTOR | 1 << CARGO,
+    1 << HOME,
+    1 << HOME,
+    0,
+    1 << TRAIN | 1 << HOME,
+];
+/// Berths that go under water on a spring tide.
+pub const FLOODS: u8 = 1 << QUAY | 1 << MARSH;
+pub const SPRING: u8 = 3;
+
+pub struct Channel {
+    pub a: u8,
+    pub b: u8,
+    /// Lowest and highest tide level at which the ferry may enter.
+    pub min: u8,
+    pub max: u8,
+}
+
+const fn ch(a: u8, b: u8, min: u8, max: u8) -> Channel {
+    Channel { a, b, min, max }
+}
+
+pub const CHANNELS: [Channel; 14] = [
+    ch(0, 7, 0, 9),
+    ch(7, 1, 0, 2), // under the bridge
+    ch(7, 8, 0, 9),
+    ch(8, 2, 0, 9),
+    ch(7, 3, 0, 9),
+    ch(0, 3, 0, 9),
+    ch(0, 9, 1, 9), // over the flats
+    ch(9, 4, 2, 9), // marsh creek
+    ch(9, 6, 0, 9),
+    ch(9, 3, 0, 9),
+    ch(8, 10, 0, 9),
+    ch(3, 10, 0, 9),
+    ch(10, 5, 0, 9),
+    ch(10, 6, 0, 9),
+];
+
+impl Channel {
+    /// Crossing time in minutes: one minute for every five pixels.
+    pub fn minutes(&self) -> u16 {
+        let (a, b) = (AT[self.a as usize], AT[self.b as usize]);
+        let d = |p: u8, q: u8| f64::from(p) - f64::from(q);
+        (d(a.0, b.0).hypot(d(a.1, b.1)) / 5.0).round() as u16
+    }
+
+    /// The channel is in fog once the bank reaches its seaward end.
+    pub fn fog_x(&self) -> u8 {
+        AT[self.a as usize].0.max(AT[self.b as usize].0)
+    }
+}
+
+pub const MINUTES: u16 = 300;
+pub const TABLE: usize = 320;
+pub const SEATS: usize = 2;
+pub const MAX_REQUESTS: usize = 10;
+pub const NO_FOG: u8 = 255;
+pub const LAMP: u8 = 1;
+pub const RAIN: u8 = 2;
+
+#[derive(Clone, Debug)]
+pub struct Request {
+    pub from: u8,
+    pub to: u8,
+    pub need: u8,
+    /// Only the named berth will do.
+    pub strict: bool,
+    /// Landing this passenger relights the lighthouse.
+    pub keeper: bool,
+    pub appears: u16,
+    pub due: u16,
+}
+
+#[derive(Clone)]
+pub struct Night {
+    /// Tide height for each minute. The level is the height divided by 32.
+    pub tide: [u8; TABLE],
+    /// Western edge of the fog bank for each minute.
+    pub fog: [u8; TABLE],
+    /// Berths held by other ships for each minute.
+    pub taken: [u8; TABLE],
+    /// `LAMP` and `RAIN` for each minute.
+    pub flags: [u8; TABLE],
+    pub requests: Vec<Request>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Order {
+    pub place: u8,
+    pub why: u8,
+    pub unless: u8,
+}
+
+/// Why a plan cannot go ahead. The first four are also the exceptions.
+pub const CLEAR: u8 = 0;
+pub const TIDE: u8 = 1;
+pub const FOG: u8 = 2;
+pub const TAKEN: u8 = 3;
+pub const RESERVED: u8 = 4;
+pub const HERE: u8 = 5;
+
+pub const GO: u8 = 0;
+pub const DIVERT: u8 = 1;
+pub const HOLD: u8 = 2;
+pub const REFUSE: u8 = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub verdict: u8,
+    /// Where the ferry will go. For a refusal, a berth that would serve.
+    pub place: u8,
+    pub cause: u8,
+    pub eta: u16,
+    pub wait: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Check {
+    pub cause: u8,
+    pub eta: u16,
+    /// First node on the way.
+    pub step: u8,
+}
+
+pub const NEVER: u16 = 0xffff;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Seat {
+    Unseen,
+    Waiting,
+    Aboard,
+    Done,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    Calls(u8),
+    Boards(u8),
+    Lands(u8, u8),
+    Diverts(u8, u8),
+    Holds(u16),
+    Stops(u8),
+    Docks(u8),
+}
+
+#[derive(Clone)]
+pub struct Harbor<'a> {
+    pub night: &'a Night,
+    pub now: u16,
+    pub node: u8,
+    pub next: u8,
+    pub left: u16,
+    pub order: Order,
+    pub dest: u8,
+    pub hold: u16,
+    pub relit: bool,
+    pub seats: [Seat; MAX_REQUESTS],
+    pub points: u16,
+    pub events: Vec<Event>,
+}
+
+impl<'a> Harbor<'a> {
+    pub fn new(night: &'a Night) -> Self {
+        let mut h = Self {
+            night,
+            now: 0,
+            node: QUAY,
+            next: QUAY,
+            left: 0,
+            order: Order {
+                place: NOWHERE,
+                why: 0,
+                unless: 0,
+            },
+            dest: NOWHERE,
+            hold: 0,
+            relit: false,
+            seats: [Seat::Unseen; MAX_REQUESTS],
+            points: 0,
+            events: Vec::new(),
+        };
+        h.call_out();
+        h.board();
+        h
+    }
+
+    fn table(&self, t: u16) -> usize {
+        (t as usize).min(TABLE - 1)
+    }
+
+    pub fn level(&self, t: u16) -> u8 {
+        self.night.tide[self.table(t)] >> 5
+    }
+
+    pub fn fog(&self) -> u8 {
+        self.night.fog[self.table(self.now)]
+    }
+
+    pub fn lamp(&self) -> bool {
+        self.relit || self.night.flags[self.table(self.now)] & LAMP != 0
+    }
+
+    /// Earliest arrival from `start` at minute `t`, and the first step.
+    pub fn route(&self, start: u8, t: u16, to: u8, ignore_fog: bool) -> (u16, u8) {
+        let mut at = [NEVER; NODES];
+        let mut step = [NOWHERE; NODES];
+        at[start as usize] = t;
+        step[start as usize] = start;
+        loop {
+            let mut changed = false;
+            for c in &CHANNELS {
+                for (a, b) in [(c.a, c.b), (c.b, c.a)] {
+                    let leave = at[a as usize];
+                    if leave == NEVER {
+                        continue;
+                    }
+                    let level = self.level(leave);
+                    if level < c.min || level > c.max {
+                        continue;
+                    }
+                    let mut minutes = c.minutes();
+                    if !ignore_fog && c.fog_x() >= self.fog() {
+                        if !self.lamp() {
+                            continue;
+                        }
+                        minutes *= 2;
+                    }
+                    if leave + minutes < at[b as usize] {
+                        at[b as usize] = leave + minutes;
+                        step[b as usize] = if a == start { b } else { step[a as usize] };
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                return (at[to as usize], step[to as usize]);
+            }
+        }
+    }
+
+    /// The harbor's own rules. Nothing moves unless this says `CLEAR`.
+    pub fn check(&self, start: u8, t: u16, to: u8, why: u8) -> Check {
+        let no = |cause| Check {
+            cause,
+            eta: NEVER,
+            step: NOWHERE,
+        };
+        if to == EAST && why != DOCTOR && self.level(self.now) < SPRING {
+            return no(RESERVED);
+        }
+        if self.night.taken[self.table(self.now)] >> to & 1 != 0 {
+            return no(TAKEN);
+        }
+        let (eta, step) = self.route(start, t, to, false);
+        if eta == NEVER {
+            let (dry, _) = self.route(start, t, to, true);
+            return no(if dry == NEVER { TIDE } else { FOG });
+        }
+        if FLOODS >> to & 1 != 0 && self.level(eta) >= SPRING {
+            return no(TIDE);
+        }
+        Check {
+            cause: CLEAR,
+            eta,
+            step,
+        }
+    }
+
+    /// The quickest other berth that serves the same reason.
+    fn another(&self, start: u8, t: u16, order: Order) -> (u8, u16) {
+        let mut best = (NOWHERE, NEVER);
+        for p in 0..PLACES as u8 {
+            if p == order.place || p == start || SERVES[p as usize] >> order.why & 1 == 0 {
+                continue;
+            }
+            let c = self.check(start, t, p, order.why);
+            if c.cause == CLEAR && c.eta < best.1 {
+                best = (p, c.eta);
+            }
+        }
+        best
+    }
+
+    /// The crew agent's policy: authored rules, no learned model.
+    pub fn propose(&self, start: u8, t: u16, order: Order) -> Plan {
+        if order.place == start {
+            return Plan {
+                verdict: REFUSE,
+                place: NOWHERE,
+                cause: HERE,
+                eta: NEVER,
+                wait: 0,
+            };
+        }
+        let c = self.check(start, t, order.place, order.why);
+        let in_fog = AT[order.place as usize].0 >= self.fog();
+        let go = Plan {
+            verdict: GO,
+            place: order.place,
+            cause: CLEAR,
+            eta: c.eta,
+            wait: 0,
+        };
+        if c.cause == CLEAR && !(order.unless == FOG && in_fog) {
+            return go;
+        }
+        let cause = if c.cause == CLEAR { FOG } else { c.cause };
+        let (other, eta) = self.another(start, t, order);
+        if order.unless == cause && other != NOWHERE {
+            return Plan {
+                verdict: DIVERT,
+                place: other,
+                cause,
+                eta,
+                wait: 0,
+            };
+        }
+        if c.cause == CLEAR {
+            return go;
+        }
+        if cause == TIDE {
+            for wait in (10..=90).step_by(10) {
+                let c = self.check(start, t + wait, order.place, order.why);
+                if c.cause == CLEAR {
+                    return Plan {
+                        verdict: HOLD,
+                        place: order.place,
+                        cause,
+                        eta: c.eta,
+                        wait,
+                    };
+                }
+            }
+        }
+        Plan {
+            verdict: REFUSE,
+            place: other,
+            cause,
+            eta: NEVER,
+            wait: 0,
+        }
+    }
+
+    /// Where and when a new order would take hold.
+    pub fn start(&self) -> (u8, u16) {
+        if self.left > 0 {
+            (self.next, self.now + self.left)
+        } else {
+            (self.node, self.now)
+        }
+    }
+
+    /// Give an order and accept the plan. Returns the plan.
+    pub fn send(&mut self, order: Order) -> Plan {
+        let (start, t) = self.start();
+        let plan = self.propose(start, t, order);
+        if plan.verdict != REFUSE {
+            self.order = order;
+            self.dest = plan.place;
+            self.hold = if plan.verdict == HOLD {
+                t + plan.wait
+            } else {
+                0
+            };
+            if self.left == 0 {
+                self.decide();
+            }
+        }
+        plan
+    }
+
+    fn call_out(&mut self) {
+        for (i, r) in self.night.requests.iter().enumerate() {
+            if self.seats[i] == Seat::Unseen && r.appears <= self.now {
+                self.seats[i] = Seat::Waiting;
+                self.events.push(Event::Calls(i as u8));
+            }
+        }
+    }
+
+    fn board(&mut self) {
+        for (i, r) in self.night.requests.iter().enumerate() {
+            let aboard = self.seats.iter().filter(|s| **s == Seat::Aboard).count();
+            if aboard < SEATS && self.seats[i] == Seat::Waiting && r.from == self.node {
+                self.seats[i] = Seat::Aboard;
+                self.events.push(Event::Boards(i as u8));
+            }
+        }
+    }
+
+    fn dock(&mut self) {
+        let diverted = self.dest != self.order.place;
+        self.events.push(Event::Docks(self.node));
+        for (i, r) in self.night.requests.iter().enumerate() {
+            if self.seats[i] != Seat::Aboard {
+                continue;
+            }
+            let on_time = self.now <= r.due;
+            let points = if r.to == self.node {
+                if on_time { 3 } else { 1 }
+            } else if diverted
+                && !r.strict
+                && self.order.place == r.to
+                && self.order.why == r.need
+                && SERVES[self.node as usize] >> r.need & 1 != 0
+            {
+                if on_time { 2 } else { 1 }
+            } else {
+                continue;
+            };
+            self.seats[i] = Seat::Done;
+            self.points += points;
+            self.relit |= r.keeper;
+            self.events.push(Event::Lands(i as u8, points as u8));
+        }
+        self.dest = NOWHERE;
+    }
+
+    /// Observe at a node, then act: dock, sail on, divert, hold or stop.
+    fn decide(&mut self) {
+        if self.dest == NOWHERE || self.now < self.hold {
+            return;
+        }
+        if self.node == self.dest {
+            self.dock();
+            return;
+        }
+        let same = self.dest == self.order.place;
+        let c = self.check(self.node, self.now, self.dest, self.order.why);
+        if same || c.cause != CLEAR {
+            let plan = self.propose(self.node, self.now, self.order);
+            match plan.verdict {
+                REFUSE => {
+                    self.dest = NOWHERE;
+                    self.events.push(Event::Stops(plan.cause));
+                    return;
+                }
+                HOLD => {
+                    self.hold = self.now + plan.wait;
+                    self.dest = plan.place;
+                    self.events.push(Event::Holds(self.hold));
+                    return;
+                }
+                _ => {
+                    if plan.place != self.dest {
+                        self.events.push(Event::Diverts(plan.place, plan.cause));
+                    }
+                    self.dest = plan.place;
+                }
+            }
+        }
+        let c = self.check(self.node, self.now, self.dest, self.order.why);
+        self.next = c.step;
+        let channel = CHANNELS
+            .iter()
+            .find(|e| (e.a, e.b) == (self.node, self.next) || (e.b, e.a) == (self.node, self.next))
+            .expect("a step follows a channel");
+        let slow = channel.fog_x() >= self.fog();
+        self.left = channel.minutes() * if slow { 2 } else { 1 };
+    }
+
+    /// Let one minute pass. Returns false when the night is over.
+    pub fn tick(&mut self) -> bool {
+        self.now += 1;
+        self.call_out();
+        if self.left > 0 {
+            self.left -= 1;
+            if self.left == 0 {
+                self.node = self.next;
+                self.decide();
+            }
+        } else {
+            self.decide();
+        }
+        if self.left == 0 && (self.node as usize) < PLACES {
+            self.board();
+        }
+        !self.over()
+    }
+
+    pub fn over(&self) -> bool {
+        self.now >= MINUTES
+            || self.seats[..self.night.requests.len()]
+                .iter()
+                .all(|s| *s == Seat::Done)
+    }
+}
