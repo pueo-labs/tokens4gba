@@ -123,3 +123,15 @@ also moves the surroundings independently of the screen.
 4. Document a fresh checkout, first playable replay, and one modification from the starter. Publish a short capture, honest limits, and how to reproduce it. Real hardware and public ROM distribution are separate gates.
 
 References: [GBATEK](https://mgba-emu.github.io/gbatek/) and [mGBA](https://mgba.io/).
+
+## License and material scope
+
+Copyright (c) 2027 Nick Seal (Pueo Labs project).
+
+From this revision, the original assembly, Rust implementation, build/test source, and original written documentation owned by Nick Seal are available under the [Apache License 2.0](LICENSE). This grants no new rights in third-party material and does not withdraw any prior grant or change previous releases.
+
+Generated or imported assets, model weights and checkpoints, tokenizers, fixture data, fonts, graphics and music (including material embedded in source) are outside this new grant unless their rights are separately established. Existing upstream rights, license terms, and attribution continue to apply. Cargo license metadata identifies the original package code; publication, asset redistribution and binary release remain separate review gates.
+
+The generated SVG views in `docs/captures/`, fixture data and audiovisual assets are not newly licensed as assets by this change. GNU ARM binutils, mGBA, the `armv4t_emu` test dependency, firmware/BIOS and logo bytes remain separate. The linked Tokens4SNES references retain their own terms and attribution.
+
+Game Boy Advance and related platform names describe compatibility only. No endorsement or trademark permission is implied.
