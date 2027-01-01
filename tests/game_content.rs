@@ -298,7 +298,7 @@ fn the_tide_arrow_turns_only_at_slack_water() {
 /// What the note on a berth offers is what the berth serves.
 #[test]
 fn every_berth_note_lists_its_services() {
-    for p in 0..PLACES {
+    for (p, serves) in SERVES.iter().enumerate() {
         let n = if p == 0 { String::new() } else { p.to_string() };
         let note = line(&format!("PLACE{n}")).to_lowercase();
         for (why, word) in [
@@ -308,7 +308,7 @@ fn every_berth_note_lists_its_services() {
             (CARGO, "cargo"),
         ] {
             assert_eq!(
-                SERVES[p] >> why & 1 != 0,
+                serves >> why & 1 != 0,
                 note.contains(word),
                 "{note} and {word}"
             );
