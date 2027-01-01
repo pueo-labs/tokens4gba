@@ -1,15 +1,23 @@
 # Tokens4GBA
 
-Assembly language model and agent experiments for Game Boy Advance, with a Rust host toolkit.
+**New work for the Game Boy Advance, made with everything we know now.**
 
-**Status: authored ARM prototype.** The Night Ferry map runs in a CPU-level replay. No model, real-time emulator result, or hardware pass is claimed. This is independent homebrew, not affiliated with or endorsed by the hardware makers. Platform names describe compatibility.
+Bright, quick and a little cheeky. This was pixel art in its prime, in your hands, with sprites that could stretch, spin and squash. It also holds a real 32-bit processor that still has plenty left to give.
+
+Now we can plan every cycle of a scanline and build whole scenes from baked light. We are also working on small crews of agents that argue, plan and change their minds inside the cartridge while the game keeps moving. No phone, no server.
+
+We want you to say "wow, I had no idea it could do that", and then to refuse to hand it back because you love it.
+
+Tokens4GBA is games, apps and the tools to make your own, in ARM assembly for a stock console.
+
+**Where it is today.** Early, and honest about it. The Night Ferry map runs in a CPU-level replay. No model, real-time emulator result or hardware pass is claimed yet. This is independent homebrew, not affiliated with or endorsed by the hardware makers. Platform names describe compatibility.
 
 [![Night Ferry Dispatch host showcase. The boat waits west while the green east berth is previewed.](docs/captures/fixed.svg)](docs/captures/native.svg)
 
 [Unframed ARM replay](docs/captures/native.svg) ·
 [Left](docs/captures/left.svg) · [Fixed](docs/captures/fixed.svg) · [Right](docs/captures/right.svg)
 
-**Plan:** [Roadmap](ROADMAP.md) · [Hardware budget](docs/hardware-budget.md) · [Model plan](docs/model-plan.md) · [Prior art](docs/prior-art.md)
+**Plan:** [Roadmap](ROADMAP.md) · [Design guide](docs/design-guide.md) · [Hardware budget](docs/hardware-budget.md) · [Model plan](docs/model-plan.md) · [Prior art](docs/prior-art.md)
 
 ## Play the first dispatch
 
