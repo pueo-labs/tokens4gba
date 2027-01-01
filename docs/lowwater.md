@@ -41,6 +41,8 @@ Stock GBA limits: `32,768 B` IWRAM, `262,144 B` EWRAM, `98,304 B` VRAM, `32,768 
 | `gba-stock-ml-iwram` | Hot kernel in 32-bit 0-wait IWRAM (`+1,024 B` displaced) | `1,680 B` (`1,024 B`) | `21,440 B` | `22,528 B` (`6,912 B`) | `16 B` | `592 B/f` | `224 B/f` | Fits |
 | `gba-oversized-mode3-negative` | Negative comparator (Mode 3 full frames) | `1,680 B` (`1,024 B`) | `21,440 B` | `76,800 B` (`76,800 B`) | `16 B` | `76,800 B/f` | `224 B/f` | **Rejected (exceeds VBlank)** |
 
+These profiles are plans, not the built cartridge. `target/lowwater.gba` never writes `WAITCNT`, so it runs at the boot default of 4 and 2 wait states with prefetch off. Its look-back loop runs from ROM and is not copied to IWRAM, and it has no Direct Sound code. The kernel bench in the [roadmap](../ROADMAP.md) measures the placements.
+
 Mode 0 frees `54,272 B` of VRAM compared to Mode 3 (`22,528 B` vs `76,800 B`) and keeps peak VBlank writes at `592 B/frame` (`3.6%` of the conservative 16 KiB VBlank ceiling).
 
 ## Four-history canonical parity and model-off == model-on receipts (`armv4t_emu 0.1.3`)
@@ -53,6 +55,8 @@ Every chapter history (`H0..H3`) exercises a tactical crossing hazard slip/retry
 | `H1` | Relay / Ferry / Convoy (`supply=5, delay=2`) | `0xa354` | `2` | `0x029f, 0x6a90` | `3` (`12`) | `true` | `52,014 / 59,982` | `120 B` |
 | `H2` | Anchor / Seeds / Reserve (`supply=3, delay=0`) | `0xdefa` | `3` | `0x03ea, 0x4f7c` | `2` (`17`) | `true` | `62,752 / 70,720` | `120 B` |
 | `H3` | Relay / Seeds / Convoy (`supply=5, delay=2`) | `0x3f55` | `4` | `0x2774, 0x5b58` | `2` (`17`) | `true` | `57,419 / 65,387` | `120 B` |
+
+The "Native ML class" is an integer scorer with 18 small weights set in the source. No training data or run is recorded for them, so this is a kernel and lifecycle test, not evidence of a learned model.
 
 Note: ARM7TDMI instruction counts reflect `armv4t_emu` CPU steps only, not cycle-accurate bus waitstates or real-time mGBA frame timing.
 
