@@ -452,6 +452,15 @@ pub fn build() -> Result<String, String> {
     let io = |e: std::io::Error| e.to_string();
     let dir = PathBuf::from(DIR);
     std::fs::create_dir_all(&dir).map_err(io)?;
+    // One build at a time. Readers only ever see a whole image, because it is
+    // moved into place when it is done.
+    let turn = std::fs::File::create(dir.join("lock")).map_err(io)?;
+    turn.lock().map_err(io)?;
+    let place = |name: &Path, bytes: &[u8]| {
+        let part = dir.join("part");
+        std::fs::write(&part, bytes).map_err(io)?;
+        std::fs::rename(&part, name).map_err(io)
+    };
     let pack = assets()?;
     for (name, bytes) in &pack.files {
         std::fs::write(dir.join(format!("{name}.bin")), bytes).map_err(io)?;
@@ -476,17 +485,18 @@ pub fn build() -> Result<String, String> {
         "arm-none-eabi-ld",
         &["-T", "asm/game/cart.ld", "-o", &elf, &o],
     )?;
-    run("arm-none-eabi-objcopy", &["-O", "binary", &elf, IMAGE])?;
+    let raw = format!("{DIR}/game.bin");
+    run("arm-none-eabi-objcopy", &["-O", "binary", &elf, &raw])?;
     let symbols = run("arm-none-eabi-nm", &[&elf])?;
-    std::fs::write(dir.join("symbols.txt"), &symbols).map_err(io)?;
-    let mut image = std::fs::read(IMAGE).map_err(io)?;
+    place(&dir.join("symbols.txt"), symbols.as_bytes())?;
+    let mut image = std::fs::read(&raw).map_err(io)?;
     image.resize(image.len().next_multiple_of(4), 0);
     write_header(&mut image, &HEADER)?;
-    std::fs::write(IMAGE, &image).map_err(io)?;
     let layout = rom::inspect_rom(&image)?;
     if layout.header != rom::HeaderState::CheckedComplement {
         return Err("header did not check".into());
     }
+    place(Path::new(IMAGE), &image)?;
     let at = |name: &str| symbol(&symbols, name).unwrap_or(0);
     Ok(format!(
         "{IMAGE}: {} bytes\nIWRAM code {} bytes, IWRAM used {} of 32768 before the stacks\nEWRAM used {} of 262144\nboot area blank: add your own bytes with `ferry logo` before using a console",
