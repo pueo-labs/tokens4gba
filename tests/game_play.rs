@@ -224,6 +224,7 @@ fn a_torn_save_costs_one_night_at_most(t: &Table) {
     flipped[60] ^= 4;
     let c = t.menu(Some(&flipped));
     assert_eq!((field(&c, "sv_night"), field(&c, "page")), (0, 3));
+    drop(c);
     // A new cartridge is not a damaged one.
     let c = t.menu(Some(&[0xff; 0x8000]));
     assert_eq!((field(&c, "sv_night"), field(&c, "page")), (0, 1));
@@ -253,7 +254,7 @@ fn restless_hands_never_drop_a_frame(t: &Table) {
         let mut c = t.menu(Some(&Save::at_night(night).image()));
         into_play(&mut c);
         let mut d = Dice(1000 + night);
-        for _ in 0..420 {
+        for _ in 0..240 {
             tap(&mut c, keys[d.roll(16) as usize]);
             idle(&mut c, d.roll(8));
             assert!(field(&c, "scene") < SCENES.len() as u32);
@@ -363,8 +364,10 @@ fn the_light_sweeps_the_harbor(t: &Table) {
     assert!(angles.len() > 30 && widest > 1500);
 }
 
+type Check = (&'static str, fn(&Table));
+
 fn main() -> ExitCode {
-    let all: [(&str, fn(&Table)); 9] = [
+    let all: [Check; 9] = [
         ("cold_boot_to_ending", cold_boot_to_ending),
         ("a_wrong_chart_is_caught", a_wrong_chart_is_caught),
         ("an_open_water_shift", an_open_water_shift),

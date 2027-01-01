@@ -179,7 +179,7 @@ pub const LINES: &[(&str, &str)] = &[
     ("PRESS", "Press \x01START\x02"),
     (
         "MENU",
-        "  Take the next watch: \x01\x1c\x02\n  Start over from the first night\n  \x1d",
+        "  Watch: < \x01\x1c\x02 >\n  Start over from the first night\n  \x1d",
     ),
     (
         "MENU_NEW",

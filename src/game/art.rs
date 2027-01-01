@@ -236,7 +236,7 @@ struct Scene {
 
 impl Scene {
     /// A house seen from the south: roof, wall, lit windows.
-    fn house(&mut self, x: i32, y: i32, w: i32, d: i32, h: i32, roof: u32, seed: i32) {
+    fn house(&mut self, (x, y): (i32, i32), (w, d, h): (i32, i32, i32), roof: u32, seed: i32) {
         let c = &mut self.c;
         let roof = hex(roof);
         let top = y - h - d;
@@ -459,7 +459,7 @@ pub fn structures() -> Canvas {
         (122, 20, 14, 6, 7, 0x6b4055),
         (176, 36, 14, 7, 7, 0x74455a),
     ] {
-        s.house(x, y, w, d, h, roof, x * 3 + y);
+        s.house((x, y), (w, d, h), roof, x * 3 + y);
     }
     // Clock tower at the quay.
     let c = &mut s.c;
@@ -494,7 +494,7 @@ pub fn structures() -> Canvas {
     c.rect(63, 13, 6, 2, hex(0x36b08a));
     c.rect(65, 18, 2, 3, hex(0x33405f));
     // East pier sheds and crane.
-    s.house(192, 46, 14, 6, 6, 0x3f6070, 9);
+    s.house((192, 46), (14, 6, 6), 0x3f6070, 9);
     let c = &mut s.c;
     c.line(180, 46, 180, 30, hex(0xc98a4a));
     c.line(181, 46, 181, 30, hex(0x8a5a3a));
@@ -562,8 +562,8 @@ pub fn structures() -> Canvas {
     for i in 0..25 {
         c.rect(97 + i * 4, 204, 1, 4, hex(0x4b3a44));
     }
-    s.house(128, 200, 16, 5, 7, 0x6b4055, 2);
-    s.house(158, 201, 10, 5, 6, 0x3f4f74, 5);
+    s.house((128, 200), (16, 5, 7), 0x6b4055, 2);
+    s.house((158, 201), (10, 5, 6), 0x3f4f74, 5);
     // Reeds on the marsh.
     for i in 0..120 {
         let x = 20 + (speck(i, 1, 50) * 60.0) as i32;

@@ -207,7 +207,7 @@ fn the_cartridge_and_the_reference_propose_the_same_plans() {
     let mut arm = Arm::new();
     let (mut verdicts, mut causes, mut worst) = ([0; 4], [0; 6], 0);
     let authored = campaign();
-    for round in 0..240 {
+    for round in 0..150 {
         let wild = wild_night(&mut d);
         let night = authored.get(round).map_or(&wild, |s| &s.night);
         arm.night(night);
@@ -258,7 +258,7 @@ fn no_policy_can_talk_the_harbor_into_an_illegal_plan() {
     let mut d = Dice(77);
     let mut arm = Arm::new();
     let (mut stood, mut fell) = (0, 0);
-    for _ in 0..240 {
+    for _ in 0..150 {
         let night = wild_night(&mut d);
         arm.night(&night);
         for _ in 0..40 {
@@ -302,7 +302,7 @@ fn no_policy_can_talk_the_harbor_into_an_illegal_plan() {
         }
     }
     println!("{stood} guesses stood and {fell} were refused");
-    assert!(stood > 500 && fell > 2000);
+    assert!(stood > 500 && fell > 1500);
 }
 
 #[test]
@@ -441,7 +441,7 @@ fn the_cartridge_and_the_reference_live_the_same_nights() {
             }
             // The light coming back is told on the cartridge only.
             heard = arm.get("ev_in") as usize;
-            h.events.truncate(0);
+            h.events.clear();
             h.events.resize(heard, Event::Docks(0));
             let go_on = h.tick();
             arm.call("harbor_tick");

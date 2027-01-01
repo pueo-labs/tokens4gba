@@ -325,7 +325,7 @@ title_keys:
     mov r0, #0
     gst r0, page
     b 9f
-3:  gld r0, sv_turn
+3:  gld r0, sv_carried
     cmp r0, #0
     moveq r0, #1
     movne r0, #3
