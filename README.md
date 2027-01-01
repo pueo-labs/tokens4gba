@@ -9,6 +9,8 @@ Assembly language model and agent experiments for Game Boy Advance, with a Rust 
 [Unframed ARM replay](docs/captures/native.svg) ·
 [Left](docs/captures/left.svg) · [Fixed](docs/captures/fixed.svg) · [Right](docs/captures/right.svg)
 
+**Plan:** [Roadmap](ROADMAP.md) · [Hardware budget](docs/hardware-budget.md) · [Model plan](docs/model-plan.md) · [Prior art](docs/prior-art.md)
+
 ## Play the first dispatch
 
 Install GNU ARM binutils (Ubuntu package binutils-arm-none-eabi) and Rust with Clippy and rustfmt. Run these commands from the checkout in a POSIX shell.
@@ -121,6 +123,8 @@ also moves the surroundings independently of the screen.
 2. Match the Rust reference on the target assembly kernels, verify packed weights, and generate one exact token from a real small checkpoint. A corrupted-weight or wrong-output fixture must fail.
 3. Add the scoped agent interaction. Visible title boot and model-free dispatch loop first; exact Rust reference/ARM token next. Compare authored versus local model dialogue and measure worst-frame and audio behavior. Audit boot-header compatibility bytes before shipping ROMs.
 4. Document a fresh checkout, first playable replay, and one modification from the starter. Publish a short capture, honest limits, and how to reproduce it. Real hardware and public ROM distribution are separate gates.
+
+The [roadmap](ROADMAP.md) breaks this order into milestones with evidence that can fail.
 
 References: [GBATEK](https://mgba-emu.github.io/gbatek/) and [mGBA](https://mgba.io/).
 
