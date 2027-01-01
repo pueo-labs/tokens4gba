@@ -3,7 +3,7 @@
 use super::paint::{
     Canvas, Layer, Tile, bayer, bgr15, hex, mix, pack, pack_indexed, ppm, tile_bytes,
 };
-use super::rules::{AT, CHANNELS, NODES, PLACES as BERTHS, SERVES};
+use super::rules::{AT, CHANNELS, NODES, SERVES};
 use super::text::{Book, LINES, PLACES};
 use super::{art, font, layout, music, nights, scene, sprites};
 use crate::rom;
@@ -168,24 +168,7 @@ fn add_places(p: &mut Pack) {
     p.blob("channels", table);
     p.blob("at", AT.iter().flat_map(|q| [q.0, q.1]).collect());
     p.blob("serves", SERVES.to_vec());
-    // Which berth each direction key reaches: up, down, left, right.
-    let mut near = Vec::new();
-    for a in 0..BERTHS {
-        for (ux, uy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
-            let best = (0..BERTHS)
-                .filter(|b| *b != a)
-                .filter_map(|b| {
-                    let dx = i32::from(AT[b].0) - i32::from(AT[a].0);
-                    let dy = i32::from(AT[b].1) - i32::from(AT[a].1);
-                    let along = dx * ux + dy * uy;
-                    let across = (dx * uy).abs() + (dy * ux).abs();
-                    (along > 6 && across < along * 3).then_some((along + across * 2, b))
-                })
-                .min();
-            near.push(best.map_or(a, |v| v.1) as u8);
-        }
-    }
-    p.blob("near", near);
+    p.blob("near", super::robot::near_table().concat());
     p.def("NODES", NODES as u32);
     // Where pier lamps fall on water. A zero ends the list.
     p.blob(

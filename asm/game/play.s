@@ -144,6 +144,11 @@ roam:
     gld r0, over
     cmp r0, #0
     bne 7f
+    gld r0, scroll              @ time waits while you point, and while the
+    cmp r0, #185                @ picture is still coming up
+    gld r0, fade_dir
+    cmpls r0, #0
+    bne 1f
     gld r0, sub
     gld r1, keys
     tst r1, #KEY_R              @ hold R to let time pass faster

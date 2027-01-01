@@ -130,7 +130,7 @@ pub const LINES: &[(&str, &str)] = &[
     ("RELIT", "Look up, Dispatch. \x01The light is back.\x02"),
     ("TURNED", "Right you are. Forget I spoke."),
     // Order slip.
-    ("SLIP", "To \x01\x10\x02\n  \x1d\n  \x1e"),
+    ("SLIP", "To \x01\x10\x02\n  < \x1d >\n  < \x1e >"),
     ("THINK", "Reading the tide table..."),
     ("THINK1", "Sounding the way to \x10..."),
     ("THINK2", "Asking the berth book..."),
