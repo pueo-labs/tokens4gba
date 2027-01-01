@@ -5,16 +5,6 @@
 @ Show the harbor panorama. r0 = 0 for night.
 pan_start:
     push {r4, lr}
-    ldr r0, =VRAM
-    ldr r1, =d_pan_tiles
-    ldr r2, =N_pan_tiles
-    bl copy
-    bl breathe
-    ldr r0, =VRAM + 0x8000
-    ldr r1, =d_water_tiles
-    ldr r2, =N_water_tiles
-    bl copy
-    bl breathe
     ldr r0, =VRAM + 0xb000
     ldr r1, =d_water_map
     mov r2, #0x800
@@ -116,6 +106,10 @@ count_home:
 
 @ Light the next window if somebody is home who was not. Returns r0 = 1 if so.
 next_window:
+    gld r0, fade_dir            @ the next scene's tiles may be in already
+    cmp r0, #0
+    movmi r0, #0
+    bxmi lr
     gld r0, windows
     gld r1, windows_to
     cmp r0, r1
@@ -1177,6 +1171,9 @@ ending_page:
     cmp r4, r0
     ldreq r0, =M_HOME
     ldrne r0, =M_HOME1
+    gld r1, sv_extra            @ an old log has no names, so say no number
+    cmp r1, #0
+    ldrne r0, =M_HOME2
     ldr r1, =ending_all
     str r0, [r1]
     pop {r1}

@@ -4,16 +4,6 @@
 
 play_start:
     push {r4, lr}
-    ldr r0, =VRAM
-    ldr r1, =d_map_tiles
-    ldr r2, =N_map_tiles
-    bl copy
-    bl breathe
-    ldr r0, =VRAM + 0x8000
-    ldr r1, =d_fog_tiles
-    ldr r2, =N_fog_tiles
-    bl copy
-    bl breathe
     ldr r0, =VRAM + 0xb000
     ldr r1, =d_fog_map
     mov r2, #0x1000

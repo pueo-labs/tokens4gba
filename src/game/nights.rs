@@ -1051,59 +1051,6 @@ fn search(night: &Night, width: usize, exceptions: u8, swap: bool) -> (u16, Vec<
     best
 }
 
-/// A night with a dispatcher who knows only the present: the nearest caller
-/// first, then the berth on the most pressing card. With `leave`, each order
-/// names the trouble most likely at that berth. Returns points and minutes at
-/// sea or at anchor.
-pub fn by_ear(night: &Night, leave: bool) -> (u16, u16) {
-    let mut h = Harbor::new(night);
-    let mut busy = 0;
-    let foggy = night.fog.iter().any(|x| *x < NO_FOG);
-    loop {
-        if h.dest == NOWHERE && h.left == 0 {
-            let fares = || night.requests.iter().zip(&h.seats);
-            let aboard = fares().filter(|(_, s)| **s == Seat::Aboard);
-            let waiting = fares().filter(|(r, s)| **s == Seat::Waiting && r.from != h.node);
-            let full = aboard.clone().count() == SEATS;
-            let fetch = waiting
-                .filter(|_| !full)
-                .min_by_key(|(r, _)| h.route(h.node, h.now, r.from, true).0)
-                .map(|(r, _)| (r.from, r.need));
-            let carry = aboard
-                .min_by_key(|(r, _)| r.due)
-                .map(|(r, _)| (r.to, r.need));
-            let tries = [carry, fetch];
-            for (place, why) in tries.into_iter().flatten() {
-                let unless = match place {
-                    _ if !leave => CLEAR,
-                    QUAY | INFIRMARY | MARSH => TIDE,
-                    _ if foggy => FOG,
-                    _ => TAKEN,
-                };
-                let plan = h.send(Order { place, why, unless });
-                if plan.verdict != REFUSE {
-                    break;
-                }
-                let other = Order {
-                    place: plan.place,
-                    why,
-                    unless,
-                };
-                if carry == Some((place, why))
-                    && plan.place != NOWHERE
-                    && h.send(other).verdict != REFUSE
-                {
-                    break;
-                }
-            }
-        }
-        busy += u16::from(h.left > 0 || h.dest != NOWHERE);
-        if !h.tick() {
-            return (h.points, busy);
-        }
-    }
-}
-
 /// Every open-water shift in the cartridge, each proved by the solver.
 pub fn open_water() -> Vec<Shift> {
     (1..)

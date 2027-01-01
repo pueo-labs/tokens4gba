@@ -311,6 +311,10 @@ pub const LINES: &[(&str, &str)] = &[
         "\x18 of the \x1a on the rota got there. Their windows are the lit ones.",
     ),
     (
+        "HOME2",
+        "The lit windows are people you carried. I went along the row twice.",
+    ),
+    (
         "END3",
         "The town has asked me who the voice on the radio was. I said they would know it if they heard it.",
     ),

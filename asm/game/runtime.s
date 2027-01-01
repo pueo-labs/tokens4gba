@@ -75,8 +75,9 @@ reset:
 
     mov r0, #SC_TITLE
     gst r0, scene
-    bl enter_scene
+    bl scene_tiles
     gset fade_dir, 1
+    bl enter_scene
 
 main_loop:
     ldr r4, =ready
@@ -107,7 +108,7 @@ main_loop:
     subs r0, r0, #160
     addmi r0, r0, #228
     gst r0, spent
-    ldr r2, =loading            @ a load spans several dark frames: not counted
+    ldr r2, =loading            @ only the very first frame is not counted
     ldr r3, [r2]
     cmp r3, #0
     mov r3, #0
@@ -243,20 +244,47 @@ fn fade_step
     bne 1f
     cmp r1, #0
     bpl 1f
-    @ Black now. Wait one frame so the screen has gone dark, then load.
+    @ Black now. Wait one frame so the screen has gone dark, take one for the
+    @ tiles and one for the rest.
+    gld r0, scene_to
     ldr r3, =dark
     ldr r2, [r3]
-    eors r2, r2, #1
+    add r2, r2, #1
     str r2, [r3]
-    bne 1f
-    ldr r4, =loading
-    mov r0, #1
-    str r0, [r4]
-    gld r0, scene_to
+    cmp r2, #2
+    blo 1f
+    bhi 2f
+    bl scene_tiles
+    b 1f
+2:  mov r2, #0
+    str r2, [r3]
     gst r0, scene
-    bl enter_scene
     gset fade_dir, 1
+    bl enter_scene
 1:  pop {r4, lr}
+    bx lr
+
+@ Load the background tiles of scene r0.
+scene_tiles:
+    push {r4, r5, lr}
+    cmp r0, #SC_PLAY
+    ldreq r1, =d_map_tiles
+    ldreq r2, =N_map_tiles
+    ldreq r4, =d_fog_tiles
+    ldreq r5, =N_fog_tiles
+    ldrne r1, =d_pan_tiles
+    ldrne r2, =N_pan_tiles
+    ldrne r4, =d_water_tiles
+    ldrne r5, =N_water_tiles
+    ldr r0, =VRAM
+    bl copy
+    bl breathe
+    ldr r0, =VRAM + 0x8000
+    mov r1, r4
+    mov r2, r5
+    bl copy
+    bl breathe
+    pop {r4, r5, lr}
     bx lr
 
 @ Set every display register for the scene in g_scene and load its art.

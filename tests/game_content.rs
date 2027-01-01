@@ -87,7 +87,7 @@ fn every_line_fits_the_panel_at_its_widest() {
         "STAYS3", "FULL", "DARK", "LAST", "TOO_LATE", "TRY1", "TRY2", "TRY3", "TURN1", "TURN2",
         "TURN3", "STOP1", "STOP2", "STOP3", "STOP4", "HOLDS", "HALTS", "DOCKS", "CALLS", "BOARDS",
         "LANDS1", "LANDS2", "LANDS3", "RELIT", "TURNED", "THINK", "THINK1", "THINK2", "END1",
-        "HOME", "HOME1", "END3", "GOLD", "FAIR", "THIN",
+        "HOME", "HOME1", "HOME2", "END3", "GOLD", "FAIR", "THIN",
     ] {
         check(fill(line(n), [name, widest(&why), "", ""]), WITH_FACE, true);
     }

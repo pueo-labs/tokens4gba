@@ -48,13 +48,17 @@ are kept and written in turn, each closed by a check word. If the power goes
 while one is being written, the other is used and you lose that night only. If
 both are damaged the game says so and starts a fresh log.
 
+The second version of the log adds the screen, the lightning and the lit windows.
+It opens a log from the first version and writes it back in the new form.
+
 ## Not tested yet
 
 - Any console: original, SP, micro, or a DS slot
 - Any flash cartridge, and its save battery or FRAM
 - How the picture reads on an original unlit screen. The night is dark. The
   text panel, markers and berth lamps were given the strongest contrast, but
-  only on a modern display.
+  only on a modern display. The Bright setting was made for such a screen and has
+  not been seen on one either.
 - The sound through the console speaker. Nobody has listened to it at all. It
   has only been measured.
 - Power cuts during a save. They were imitated by damaging the save file.

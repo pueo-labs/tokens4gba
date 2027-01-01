@@ -16,7 +16,8 @@ why and unless, and the mate does the rest.
 
 Eight nights, each adding one thing: the radio, the tide, the fog, other ships,
 the dark lighthouse, the spring tide, two doctors, then all of it. Three stars a
-night. An ending at dawn that depends on your stars. Then Open Water, 24 more
+night, counted from points, and the card shows who was left behind. An ending
+whose dawn is as bright as your stars, and which counts who got there. Then Open Water, 24 more
 shifts with no script and a best card to beat.
 
 ## Picture
@@ -35,6 +36,14 @@ the Rust build at native size, on the pixel grid, in 15 colors a tile.
 The type is one original proportional face, nine dots high. Three lines at most.
 Every message is checked at its widest against the panel.
 
+People wait on the quay, wave more when they are late, walk aboard and walk
+home. Each has a face on the card. Every passenger landed on a campaign night
+lights a window in the title town, and the save keeps it lit.
+
+A new player chooses between two screens: Night, and Bright for a screen with no
+light. Bright has its own palettes and not one new tile. Both are in the title
+and pause menus, next to Full or Soft lightning.
+
 The title is a brass sign over the harbor. The same sign, moon, lighthouse and
 ferry are the label for any cartridge or box.
 
@@ -43,7 +52,7 @@ ferry are the label for any cartridge or box.
 | Layer | Title, briefing, ending | Harbor |
 | --- | --- | --- |
 | BG0 | radio panel, lighthouse air | the same |
-| BG1 | water tint | fog |
+| BG1 | water tint, or fog and cloud | fog |
 | BG2 | town | land and buildings |
 | BG3 | sky and stars | the sea floor |
 
@@ -58,13 +67,23 @@ ferry are the label for any cartridge or box.
   mirror line, with a ripple that grows toward you. No second copy is drawn.
 - **Fog drifts by line**, and its edge is the same number the rules use.
 - **The ferry turns** through affine sprites and trails a wake.
+- **A storm** swells the sea by line, rolls the ferry and thickens the rain.
+  Lightning lifts the sea and blackens the land for a moment, through palettes.
+  The panel stays still. Strikes are at least four seconds apart and never more
+  than two flashes, and Soft leaves only a glimmer.
+- **A flooded berth** goes under: water over the planks, foam, and the lamp post
+  standing out.
 - **The sky** is a color a line at dusk, midnight and dawn.
 
 ## Sound
 
 Nine voices mixed on the console at 18157 samples a second: six of music, two of
-cues and one of weather. Every instrument is computed by the build. Five songs,
-from a slow waltz at the title to morning. Cues are short and each means one
+cues and one of weather. Two quiet voices of the console's own sit beside them,
+a glint of the keys on the left and a late echo of the tune on the right. They
+are decoration, so one speaker loses nothing. Every instrument is computed by the
+build, and the bass is doubled an octave up for a small speaker. Five songs, from
+a slow waltz at the title to morning. A horn sounds in fog and the ferry answers
+an order with her whistle. Cues are short and each means one
 thing: a call, a landing, a turn, a refusal. Nobody has listened to it yet. It
 was checked by measurement.
 
@@ -77,20 +96,22 @@ was checked by measurement.
 | B | forget the order | back, or no |
 | L | next card at this berth | |
 | R | let the hours run while held | |
-| SELECT | the mate's log | |
+| SELECT | everybody, and the mate's log | |
 | START | pause | |
 
-Everything works with the pad, A and B. R and L are comforts.
+A also steps past a message. Everything works with the pad, A and B. R and L are
+comforts, and Night 1 teaches them.
 
 ## Budget
 
 | Part | Used | Limit |
 | --- | --- | --- |
-| ROM | 548 KB | 32 MB |
-| Fast memory, code and data | 13 KB | 31 KB before the stacks |
-| Work memory | 9.4 KB | 256 KB |
-| Busy lines in a frame, usual play | about 70 | 228 |
-| Busy lines, worst seen, scene load | 223 | 228 |
+| ROM | 815 KB | 32 MB |
+| Fast memory, code and data | 16 KB | 31 KB before the stacks |
+| Work memory | 9.9 KB | 256 KB |
+| Busy lines in a frame, usual play | about 60 | 228 |
+| Busy lines, worst seen, scene load | 173 | 228 |
 | Missed frames in the test runs | 0 | 0 |
 
-These are emulator readings. The tests fail if a frame is missed.
+These are emulator readings. The tests fail if a frame is missed. Loading a scene
+is in the count. Only the first frame after power on is not.
