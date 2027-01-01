@@ -1036,6 +1036,45 @@ pub fn open_water() -> Vec<Shift> {
         .collect()
 }
 
+/// The best card the solver finds for each shift, worked out side by side.
+pub fn best_cards(shifts: &[Shift]) -> Vec<u16> {
+    let hands = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    std::thread::scope(|scope| {
+        shifts
+            .chunks(shifts.len().div_ceil(hands).max(1))
+            .map(|part| {
+                scope.spawn(|| {
+                    part.iter()
+                        .map(|s| solve(&s.night, 120).0)
+                        .collect::<Vec<u16>>()
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .flat_map(|h| h.join().expect("the solver ran"))
+            .collect()
+    })
+}
+
+/// A night as the cartridge holds it: four minute tables, then the requests.
+/// `book` numbers a fare's name and card.
+pub fn table(night: &Night, mut book: impl FnMut(usize) -> [u16; 2]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for t in [&night.tide, &night.fog, &night.taken, &night.flags] {
+        out.extend(t);
+    }
+    for (i, r) in night.requests.iter().enumerate() {
+        let [name, card] = book(i);
+        out.extend([r.from, r.to, r.need, r.strict.into(), r.keeper.into(), 0]);
+        for v in [r.appears, r.due, name, card, 0] {
+            out.extend(v.to_le_bytes());
+        }
+    }
+    out.resize(TABLE * 4 + MAX_REQUESTS * 16, 0);
+    out.push(night.requests.len() as u8);
+    out
+}
+
 /// Points needed for one, two and three stars.
 pub fn marks(best: u16) -> [u16; 3] {
     [best * 2 / 5, best * 2 / 3, (best * 9).div_ceil(10)]

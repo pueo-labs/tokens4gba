@@ -61,7 +61,7 @@ const fn ch(a: u8, b: u8, min: u8, max: u8) -> Channel {
     Channel { a, b, min, max }
 }
 
-pub const CHANNELS: [Channel; 14] = [
+pub static CHANNELS: [Channel; 14] = [
     ch(0, 7, 0, 9),
     ch(7, 1, 0, 2), // under the bridge
     ch(7, 8, 0, 9),
@@ -79,11 +79,17 @@ pub const CHANNELS: [Channel; 14] = [
 ];
 
 impl Channel {
-    /// Crossing time in minutes: one minute for every five pixels.
-    pub fn minutes(&self) -> u16 {
+    /// Crossing time in minutes: one minute for every five pixels, to the
+    /// nearest whole one.
+    pub const fn minutes(&self) -> u16 {
         let (a, b) = (AT[self.a as usize], AT[self.b as usize]);
-        let d = |p: u8, q: u8| f64::from(p) - f64::from(q);
-        (d(a.0, b.0).hypot(d(a.1, b.1)) / 5.0).round() as u16
+        let (x, y) = (a.0.abs_diff(b.0) as u32, a.1.abs_diff(b.1) as u32);
+        let four = (x * x + y * y) * 4;
+        let mut n = 0u32;
+        while (10 * n + 5) * (10 * n + 5) <= four {
+            n += 1;
+        }
+        n as u16
     }
 
     /// The channel is in fog once the bank reaches its seaward end.

@@ -186,22 +186,13 @@ fn add_nights(p: &mut Pack, book: &mut Book) {
     let mut table = Vec::new();
     let mut all = campaign;
     all.extend(nights::open_water());
-    for s in &all {
-        let mut blob = Vec::new();
-        for t in [&s.night.tide, &s.night.fog, &s.night.taken, &s.night.flags] {
-            blob.extend(t);
-        }
-        for f in &s.fares {
-            let r = &f.request;
-            blob.extend([r.from, r.to, r.need, r.strict.into(), r.keeper.into(), 0]);
-            for v in [r.appears, r.due, book.add(&f.name), book.add(&f.card), 0] {
-                blob.extend(v.to_le_bytes());
-            }
-        }
-        blob.resize(1280 + 160, 0);
-        let best = nights::solve(&s.night, 200).0;
+    let best = nights::best_cards(&all);
+    for (s, best) in all.iter().zip(best) {
+        let mut blob = nights::table(&s.night, |i| {
+            [book.add(&s.fares[i].name), book.add(&s.fares[i].card)]
+        });
         let [one, two, three] = nights::marks(best);
-        blob.extend([s.fares.len() as u8, one as u8, two as u8, three as u8]);
+        blob.extend([one as u8, two as u8, three as u8]);
         let title = book.add(&s.title);
         let first: Vec<u16> = s.brief.iter().map(|b| book.add(b)).collect();
         for v in [
@@ -408,6 +399,12 @@ pub struct Header<'a> {
     pub maker: &'a str,
 }
 
+pub const HEADER: Header = Header {
+    title: "NIGHT FERRY",
+    code: "ZNFE",
+    maker: "PL",
+};
+
 /// Write the cartridge name, the fixed byte and the checksum. The logo area is
 /// left alone.
 pub fn write_header(image: &mut [u8], h: &Header) -> Result<(), String> {
@@ -484,14 +481,7 @@ pub fn build() -> Result<String, String> {
     std::fs::write(dir.join("symbols.txt"), &symbols).map_err(io)?;
     let mut image = std::fs::read(IMAGE).map_err(io)?;
     image.resize(image.len().next_multiple_of(4), 0);
-    write_header(
-        &mut image,
-        &Header {
-            title: "NIGHT FERRY",
-            code: "ZNFE",
-            maker: "PL",
-        },
-    )?;
+    write_header(&mut image, &HEADER)?;
     std::fs::write(IMAGE, &image).map_err(io)?;
     let layout = rom::inspect_rom(&image)?;
     if layout.header != rom::HeaderState::CheckedComplement {

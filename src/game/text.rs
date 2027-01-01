@@ -118,10 +118,7 @@ pub const LINES: &[(&str, &str)] = &[
     ("DOCKS", "Alongside at \x01\x10\x02."),
     ("CALLS", "\x01\x1c\x02, waiting at \x11."),
     ("BOARDS", "\x01\x1c\x02 aboard, for \x11."),
-    (
-        "LANDS1",
-        "\x01\x1c\x02 ashore at \x11. Late, but ashore.",
-    ),
+    ("LANDS1", "\x01\x1c\x02 ashore at \x11. Late, but ashore."),
     (
         "LANDS2",
         "\x01\x1c\x02 ashore at \x11. Near enough, and in good time.",
