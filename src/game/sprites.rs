@@ -722,7 +722,6 @@ pub fn pictures() -> Vec<(&'static str, u16, Vec<Canvas>)> {
         ("coaster", 0, vec![coaster()]),
         ("bubble", 1, many(4, &|i| bubble(i, 0x0b1226))),
         ("urgent", 1, many(4, &|i| bubble(i, 0xd84c50))),
-        ("icon", 1, many(4, &icon)),
         ("bracket", 1, vec![bracket()]),
         ("flag", 1, vec![flag()]),
         ("star", 1, vec![star(false), star(true)]),

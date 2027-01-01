@@ -15,6 +15,7 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("seed", 1),
     ("late", 1),
     ("busy", 1),
+    ("spent", 1),
     ("page", 1),
     ("timer", 1),
     // The night.
@@ -53,8 +54,6 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("p_cause", 1),
     ("p_eta", 1),
     ("p_wait", 1),
-    ("rt_at", 11),
-    ("rt_step", 11),
     ("path_n", 1),
     ("path", 12),
     ("log_n", 1),

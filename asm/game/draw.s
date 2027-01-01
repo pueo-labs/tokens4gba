@@ -1,6 +1,8 @@
 @ Draw the living harbor: tide, ripples, light, fog, ships and markers.
 
-.text
+@ The whole picture is rebuilt every frame, so this runs from IWRAM too.
+.section .iwram, "ax"
+.balign 4
 
 @ r4 = camera in every drawing routine below.
 fn draw_harbor
@@ -738,3 +740,5 @@ draw_scenery:
 9:  pop {r4-r8, lr}
     bx lr
 .ltorg
+
+.text

@@ -207,7 +207,7 @@ pub fn campaign() -> Vec<Shift> {
             HOME,
             Any,
             0,
-            150,
+            60,
             "Marsh man. Any fireside will do, if his is cut off.",
         ),
         fare(
@@ -273,6 +273,7 @@ pub fn campaign() -> Vec<Shift> {
             "I carry the tide table. If you say nothing else, I will wait for the water.",
             "But if you say \x01unless the tide shuts it\x02, I may pick another berth that serves the same reason.",
             "Some folk do not mind where they land. Some mind very much. Read the card.",
+            "Hold \x01R\x02 and I will let the hours run. Press \x01L\x02 to turn to the next card at a berth.",
         ],
         "We touched bottom twice and nobody noticed. Nicely judged.",
         "The water beat us to it. Once more, and watch the board on the right.",
@@ -305,9 +306,9 @@ pub fn campaign() -> Vec<Shift> {
             HALT,
             TRAIN,
             Any,
-            50,
-            150,
-            "Two sisters, one trunk, one train.",
+            95,
+            128,
+            "Two sisters, one trunk. Any stop on the line is fine.",
         ),
         fare(
             "Pilot Roe",
@@ -328,6 +329,16 @@ pub fn campaign() -> Vec<Shift> {
             150,
             285,
             "Called back in. The doctor is short of hands.",
+        ),
+        fare(
+            "Night porter",
+            INFIRMARY,
+            FORT,
+            HOME,
+            Any,
+            150,
+            180,
+            "On his feet since noon. Any bed near a stove.",
         ),
     ];
     add(
@@ -443,7 +454,7 @@ pub fn campaign() -> Vec<Shift> {
         ),
         f,
         &[
-            "Two coasters in tonight, and they take the berths they like.",
+            "Two coasters in tonight, and they take the berths they like. I write it all in my log. Press \x01SELECT\x02.",
             "Say \x01unless it is taken\x02 and I will find another berth for the same reason.",
             "And \x01East Pier\x02 is kept clear for the medic. I will not lay cargo there, whoever asks.",
         ],
@@ -594,8 +605,8 @@ pub fn campaign() -> Vec<Shift> {
             QUAY,
             HOME,
             Any,
-            170,
-            292,
+            95,
+            180,
             "Wants her own bed, or any dry one.",
         ),
     ];
@@ -927,6 +938,15 @@ fn open_shift(seed: u32) -> Shift {
 /// Play the best sequence of orders a beam search can find.
 /// Returns the points and the orders with the minute each was given.
 pub fn solve(night: &Night, width: usize) -> (u16, Vec<(u16, Order)>) {
+    search(night, width, 4)
+}
+
+/// The same search by a dispatcher who never gives leave to turn.
+pub fn solve_without_leave(night: &Night, width: usize) -> u16 {
+    search(night, width, 1).0
+}
+
+fn search(night: &Night, width: usize, exceptions: u8) -> (u16, Vec<(u16, Order)>) {
     let mut beam = vec![(Harbor::new(night), Vec::new())];
     let mut best: (u16, Vec<(u16, Order)>) = (0, Vec::new());
     while !beam.is_empty() {
@@ -945,7 +965,7 @@ pub fn solve(night: &Night, width: usize) -> (u16, Vec<(u16, Order)>) {
                         }
                     }
                     Seat::Aboard => {
-                        for unless in 0..4 {
+                        for unless in 0..exceptions {
                             options.push(Some(Order {
                                 place: r.to,
                                 why: r.need,

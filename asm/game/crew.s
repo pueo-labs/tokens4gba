@@ -56,8 +56,8 @@ fn crew_route
     sub sp, sp, #8
     str r0, [sp]
     str r2, [sp, #4]
-    add r4, r11, #g_rt_at
-    add r5, r11, #g_rt_step
+    ldr r4, =route_at
+    add r5, r4, #NODES * 4
     mvn r6, #0
     mov r7, #NODES
 1:  subs r7, r7, #1
@@ -397,4 +397,7 @@ fn crew_ask
     bx lr
 .ltorg
 
+.section .ibss, "aw", %nobits
+.balign 4
+route_at:   .space NODES * 8    @ arrival at each mark, then the first step there
 .text

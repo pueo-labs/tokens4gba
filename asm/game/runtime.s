@@ -121,6 +121,7 @@ main_loop:
     ldrh r0, [r0, #6]
     subs r0, r0, #160
     addmi r0, r0, #228
+    gst r0, spent
     gld r1, busy
     cmp r0, r1
     strgt r0, [r11, #g_busy]

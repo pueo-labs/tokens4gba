@@ -665,10 +665,19 @@ think:
     gld r1, a_place
     bl log_add
     b 9f
-4:  cmp r4, #54
+4:  cmp r4, #54                 @ decide, trace the way, then speak: one frame each
     blo 9f
-    bl crew_ask
+    bleq crew_ask
+    cmp r4, #55
+    blo 9f
+    bne 5f
     bl draw_path
+    gld r0, think               @ keep the fog mark where the count was
+    add r0, r0, #56
+    gst r0, think
+    b 9f
+5:  and r0, r4, #1
+    gst r0, think
     bl show_plan
 9:  pop {r4, r5, lr}
     bx lr

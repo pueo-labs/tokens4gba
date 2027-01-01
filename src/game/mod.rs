@@ -13,6 +13,7 @@ pub mod nights;
 pub mod paint;
 pub mod robot;
 pub mod rules;
+pub mod save;
 pub mod scene;
 pub mod sprites;
 pub mod text;
