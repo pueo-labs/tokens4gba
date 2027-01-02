@@ -782,7 +782,11 @@ fn a_log_from_the_first_version_still_opens(t: &Table) {
         old.set_word(6 + i, stars);
     }
     old.set("sv_carried", 19);
-    let c = t.menu(Some(&old.old_image()));
+    let [second, first] = old.old_images();
+    let c = t.menu(Some(&second));
+    assert_eq!((field(&c, "page"), field(&c, "sv_night")), (1, 4));
+    assert_eq!(field(&c, "sv_past"), 0);
+    let c = t.menu(Some(&first));
     assert_eq!(field(&c, "page"), 4, "no damage, and one new question");
     let mut c = c;
     tap(&mut c, emu::A);

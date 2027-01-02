@@ -401,7 +401,7 @@ helps:
 
 @ The quickest berth other than the one ordered where the person served can
 @ land. r0 = the trouble. Returns r0 = place or NOWHERE, r1 = arrival.
-another:
+fn another
     push {r4-r8, lr}
     mov r8, r0
     mov r5, #NOWHERE
@@ -449,6 +449,122 @@ fn at_hand
     movne r0, #2
 9:  pop {r4, r7, lr}
     bx lr
+
+@ The channels that open and shut with the tide, by the marks at their ends and
+@ the level each turns on.
+gates_at:
+    .byte 0, 1, 9, 1, 9, 2, 4, 2, 7, 3, 1, 3
+
+@ How the tide stands at each of them if she sails the way in route_at, but r0
+@ minutes later. Returns one bit for each.
+gates:
+    push {r4-r6, lr}
+    mov r4, r0
+    mov r0, #0
+    adr r5, gates_at
+    mov r6, #6
+    ldr r12, =route_at
+    gld lr, night
+1:  ldrb r1, [r5], #1
+    ldrb r2, [r5], #1
+    mov r0, r0, lsl #1
+    ldr r1, [r12, r1, lsl #2]
+    cmn r1, #1
+    beq 2f
+    add r1, r1, r4
+    ldr r3, =TABLE - 1
+    cmp r1, r3
+    movhi r1, r3
+    ldrb r1, [lr, r1]
+    cmp r2, r1, lsr #5
+    orrls r0, r0, #1
+2:  subs r6, r6, #1
+    bne 1b
+    pop {r4-r6, lr}
+    bx lr
+
+@ The wait, minute by minute, that brings her to the berth ordered soonest. The
+@ way she found stays the way until the tide turns one of its gates, so few of
+@ the minutes need a search. Returns r0 = wait, or 0 if none will do, and r1 =
+@ arrival.
+soonest:
+    push {r4-r10, lr}
+    sub sp, sp, #16
+    mov r0, #0
+    str r0, [sp]                @ when the ship in the berth sails
+    str r0, [sp, #4]            @ 1 if only a flood opens the berth to her
+    str r0, [sp, #8]            @ the best wait so far
+    gld r0, a_place
+    gld r1, ships
+    mov r1, r1, lsr r0
+    tst r1, #1
+    beq 1f
+    bl crew_sails
+    cmp r0, #TABLE
+    bhs 7f
+    str r0, [sp]
+1:  gld r0, a_place
+    cmp r0, #EAST
+    bne 2f
+    bl medic
+    eor r0, r0, #1
+    str r0, [sp, #4]
+2:  mov r4, #1                  @ the wait
+    ldr r5, =MINUTES            @ the best arrival so far
+    mvn r9, #0
+3:  gld r0, a_time
+    add r0, r0, r4
+    cmp r0, r5
+    bhs 7f
+    cmn r9, #1
+    beq 4f
+    sub r0, r4, r10
+    bl gates
+    cmp r0, r9
+    beq 5f
+4:  gld r0, a_start
+    gld r1, a_time
+    add r1, r1, r4
+    gld r2, a_place
+    mov r3, #0
+    bl crew_route
+    mov r6, r0                  @ arrival, if she sails at r10
+    mov r10, r4
+    mov r0, #0
+    bl gates
+    mov r9, r0
+5:  cmn r6, #1
+    beq 6f
+    add r7, r6, r4
+    sub r7, r7, r10
+    cmp r7, r5
+    bhs 6f
+    ldr r0, [sp]
+    cmp r7, r0
+    blo 6f
+    mov r0, r7
+    bl crew_level
+    cmp r0, #SPRING
+    bhs 51f
+    ldr r0, [sp, #4]
+    cmp r0, #0
+    bne 6f                      @ not without a flood
+    b 52f
+51: gld r0, a_place
+    cmp r0, #0
+    cmpne r0, #4
+    beq 6f                      @ not in one
+52: mov r5, r7
+    str r4, [sp, #8]
+6:  add r4, r4, #1
+    cmp r4, #PATIENCE
+    bls 3b
+7:  ldr r0, [sp, #8]
+    mov r1, r5
+    add sp, sp, #16
+    pop {r4-r10, lr}
+    bx lr
+.ltorg
 
 @ Choose a plan for the order in the asks.
 fn crew_policy
@@ -510,25 +626,14 @@ fn crew_policy
     cmp r5, #TIDE               @ the tide and the berth book are known, so
     cmpne r5, #TAKEN            @ look ahead
     bne 8f
-    mov r8, #10
-5:  gld r0, a_start
-    gld r1, a_time
-    add r1, r1, r8
-    gld r2, a_place
-    bl crew_open
-    cmp r0, #CLEAR
-    bne 51f
-    cmp r1, #MINUTES
-    bhs 51f
+    bl soonest
+    cmp r0, #0
+    beq 8f
+    gst r0, p_wait
     gst r1, p_eta
-    gst r8, p_wait
     gld r0, a_place
     gst r0, p_place
     gset p_verdict, HOLD
-    b 8f
-51: add r8, r8, #10
-    cmp r8, #90
-    bls 5b
     b 8f
 7:  gld r0, a_place
     gst r0, p_place
@@ -600,7 +705,7 @@ fn crew_validate
     b 5f
 3:  cmp r1, #0
     beq 7f
-    cmp r1, #90
+    cmp r1, #PATIENCE
     bhi 7f
     cmp r5, #TIDE
     cmpne r5, #TAKEN

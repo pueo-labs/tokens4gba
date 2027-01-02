@@ -8,6 +8,7 @@ pub mod art;
 pub mod bright;
 pub mod build;
 pub mod font;
+pub mod habits;
 pub mod layout;
 pub mod music;
 pub mod nights;

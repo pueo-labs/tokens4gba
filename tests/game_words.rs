@@ -56,6 +56,10 @@ struct Promise {
     serve: u8,
     /// She has said that somebody will be late.
     warned: bool,
+    /// Whom she has gone to fetch, unless she said there was no seat.
+    fetch: u8,
+    /// Who she said would find no seat.
+    left: u8,
 }
 
 struct Play<'a> {
@@ -102,7 +106,7 @@ impl Play<'_> {
             *self.heard.by_name.entry(l.name).or_default() += 1;
             self.heard.hints += u64::from(l.name.starts_with("HINT"));
         }
-        for l in s.lies(&self.h, self.mate.trouble) {
+        for l in s.lies(&self.h, &self.mate) {
             self.wrong(format!("{} is false", l.name));
         }
     }
@@ -124,6 +128,7 @@ impl Play<'_> {
             return;
         }
         let plan = self.h.plan;
+        let fetch = self.h.fare(o.serve, Seat::Waiting).is_some();
         self.heard.voyages += 1;
         self.promise = Some(Promise {
             place: plan.place,
@@ -136,6 +141,16 @@ impl Play<'_> {
             at: self.h.now,
             serve: o.serve,
             warned: Self::has(&told, &WARNINGS),
+            fetch: if fetch && !Self::has(&told, &["NO_SEAT", "NO_SEAT_IF"]) {
+                o.serve
+            } else {
+                NOBODY
+            },
+            left: if Self::has(&told, &["NO_SEAT_THEN"]) {
+                told.args[1] as u8
+            } else {
+                NOBODY
+            },
         });
         self.h.events.clear();
         self.h.send(o);
@@ -162,6 +177,8 @@ impl Play<'_> {
                             at: self.h.now,
                             serve: self.h.order.serve,
                             warned,
+                            fetch: NOBODY,
+                            left: NOBODY,
                         });
                     }
                     Event::Holds(_) | Event::Slips(_) | Event::Reopens(_) => {
@@ -169,6 +186,10 @@ impl Play<'_> {
                         if let Some(p) = self.promise.as_mut().filter(|_| spoke) {
                             if !matches!(e, Event::Slips(_)) {
                                 (p.place, p.ashore) = (s.args[0] as u8, NOBODY);
+                            }
+                            if p.place == EAST {
+                                // Who gets off there depends on the minute.
+                                (p.fetch, p.left) = (NOBODY, NOBODY);
                             }
                             (p.eta, p.warned, p.at) = (stated, warned, self.h.now);
                         }
@@ -192,6 +213,13 @@ impl Play<'_> {
                 Event::Lands(i, points) => {
                     let r = &self.h.night.requests[i as usize];
                     let bound = r.to == self.h.node || self.h.order.serve == i;
+                    // Somebody got off whom she was not counting on.
+                    let node = self.h.node;
+                    if let Some(p) = self.promise.as_mut()
+                        && (p.place != node || r.to != node)
+                    {
+                        p.left = NOBODY;
+                    }
                     if let Some(p) = self.promise.filter(|p| p.place == self.h.node && bound)
                         && points == 1
                         && !p.warned
@@ -211,11 +239,15 @@ impl Play<'_> {
         let Some(p) = self.promise else {
             return;
         };
+        if h.asks != 0 {
+            return;
+        }
         if h.dest == NOWHERE {
             let (there, on_time) = (h.node == p.place && h.left == 0, h.now == p.eta);
             let ashore = h.fare(p.ashore, Seat::Aboard).is_none();
             // Whom she sailed for got off on the way, and that is that.
             let done = h.docked && h.seats.get(p.serve as usize) == Some(&Seat::Done);
+            let aboard = |i: u8| h.fare(i, Seat::Aboard).is_some();
             if !there && done {
             } else if !there {
                 self.wrong("she did not go where she said".into());
@@ -223,6 +255,10 @@ impl Play<'_> {
                 self.wrong("she came at another time than she said".into());
             } else if !ashore {
                 self.wrong("she said they would land, and they did not".into());
+            } else if h.docked && p.fetch != NOBODY && !aboard(p.fetch) {
+                self.wrong("she did not fetch whom she was sent for".into());
+            } else if aboard(p.left) {
+                self.wrong("there was a seat after all".into());
             }
             self.promise = None;
         } else if h.now > p.eta {
@@ -267,9 +303,11 @@ fn play(night: &Night, title: &str, d: &mut Dice, book: &[Line]) -> Heard {
     loop {
         while p.h.asks != 0 {
             let i = p.h.asks.trailing_zeros() as u8;
-            p.h.answer(i, d.roll(3) != 0);
+            let yes = d.roll(3) != 0;
+            p.h.answer(i, yes);
             p.news();
         }
+        p.keep();
         let idle = p.h.dest == NOWHERE;
         if idle && d.roll(slack) == 0 || !idle && d.roll(90) == 0 {
             let mut place = d.byte(PLACES);

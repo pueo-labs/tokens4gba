@@ -99,6 +99,7 @@ pub fn wild_night(d: &mut Dice) -> Night {
             keeper: d.roll(6) == 0,
             appears,
             due: appears + 20 + d.roll(150) as u16,
+            known: d.byte(20),
         });
     }
     n

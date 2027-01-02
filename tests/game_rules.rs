@@ -7,7 +7,7 @@ mod support;
 use armv4t_emu::{Cpu, Memory, Mode, reg};
 use ferry::game::layout::offset;
 use ferry::game::nights::{
-    EBBING, campaign, land_most, marks, open_water, solve, solve_by_the_card, streams, table,
+    ANY, EBBING, campaign, land_most, marks, open_water, solve, solve_by_the_card, streams, table,
 };
 use ferry::game::rules::*;
 use ferry::game::says::{Mate, SAYS, Speech};
@@ -563,7 +563,8 @@ impl Pair<'_> {
             ("ships", h.ships.into()),
             ("docked", h.docked.into()),
             ("asks", h.asks),
-            ("said", h.said),
+            ("tardy", h.tardy),
+            ("turned", h.turned.into()),
             ("quiet", h.quiet),
         ] {
             assert_eq!(arm.get(name), u32::from(v), "{name} at minute {}", h.now);
@@ -713,10 +714,19 @@ fn the_cartridge_and_the_reference_live_the_same_nights() {
         let wild = wild_night(&mut d);
         let night = authored.get(seed as usize / 2).filter(|_| seed % 2 == 0);
         let night = night.unwrap_or(&wild);
+        // On two nights of three somebody remembers the last time.
+        let past = if seed % 3 == 0 {
+            0
+        } else {
+            Dice(seed).roll(u32::MAX)
+        };
         let pair = |arm| Pair {
             arm,
             h: Harbor::new(night),
-            mate: Mate::default(),
+            mate: Mate {
+                past,
+                ..Mate::default()
+            },
             heard: 0,
             kinds: [0; 19],
             said: 0,
@@ -732,6 +742,8 @@ fn the_cartridge_and_the_reference_live_the_same_nights() {
         let mut arm = Arm::new();
         arm.night(night);
         arm.set("now", 99);
+        arm.set("open", u32::from(past != 0));
+        arm.set("sv_past", if past == 0 { 0x1b1b_1b1b } else { past });
         arm.call("harbor_reset");
         p = pair(Some(arm));
         p.watch(&mut d);
@@ -947,7 +959,7 @@ fn every_night_can_be_won_and_later_ones_reward_leave() {
         let [one, two, three] = marks(best);
         assert!(0 < one && one < two && two < three && three <= best);
         // Somebody who only follows the cards does better with leave to turn.
-        let [with, without] = [true, false].map(|l| solve_by_the_card(&s.night, 200, l));
+        let [with, without] = [&ANY[..], &[CLEAR]].map(|l| solve_by_the_card(&s.night, 200, l));
         gain.push(with.saturating_sub(without));
         println!(
             "{}: best {best} of {most}, by the card {with}, without leave {without}",

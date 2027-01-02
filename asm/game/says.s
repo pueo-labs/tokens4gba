@@ -284,6 +284,7 @@ plan_facts:
     gld r0, a_serve
     bl name_of
     setarg 4, r0
+    bl elsewhere
     mov r0, r7
     bl crew_sails
     setarg 6, r0
@@ -293,6 +294,8 @@ plan_facts:
     cmp r6, #REFUSE
     beq 8f
     gld r7, p_place             @ where the plan goes
+    cmp r8, #WAITING
+    bleq left_behind
     cmp r8, #ABOARD
     bne 3f
     ldrb r0, [r4, #1]
@@ -317,7 +320,12 @@ plan_facts:
     gld r0, p_eta
     bl crew_lands
     cmp r0, #0
+    bne 41f
+    ldrb r0, [r4, #1]
+    cmp r0, r7
+    biceq r9, r9, #F_K4         @ bound for it, so there is one
     beq 5f
+    orr r9, r9, #F_K4           @ or they could step off
 41: next_request 4b
     orr r9, r9, #F_FULL
 5:  gst r9, facts
@@ -329,6 +337,84 @@ plan_facts:
     b 9f
 8:  gst r9, facts
 9:  pop {r4-r9, lr}
+    bx lr
+
+@ Somebody aboard (r4, where they are in r8) and no berth to turn to: could they
+@ step off where she lies, or land somewhere in the fog? Adds to the facts in r9
+@ and sets argument 1.
+elsewhere:
+    push {r4-r7, lr}
+    gld r0, p_other
+    cmp r0, #NOWHERE
+    bne 9f
+    cmp r8, #ABOARD
+    bne 9f
+    gld r0, docked
+    cmp r0, #0
+    beq 1f
+    gld r7, node
+    gld r0, a_place
+    cmp r0, r7
+    beq 1f
+    gld r0, a_time
+    bl crew_lands
+    cmp r0, #0
+    orreq r9, r9, #F_K2
+    moveq r0, r7
+    beq 2f
+1:  gld r0, p_cause
+    cmp r0, #CLEAR
+    gldeq r0, a_unless
+    cmp r0, #FOG
+    bne 9f
+    mov r0, #CLEAR
+    bl another
+    cmp r0, #NOWHERE
+    beq 9f
+    orr r9, r9, #F_K3
+2:  setarg 1, r0
+9:  pop {r4-r7, lr}
+    bx lr
+
+@ Who would still be waiting at berth r7 once the person served has come aboard?
+@ Only those bound for it are sure to get off. Adds to the facts in r9 and sets
+@ argument 1.
+left_behind:
+    push {r4-r6, r8, lr}
+    mov r8, #1                  @ seats left
+    each_request
+1:  ldr r0, [r5]
+    cmp r0, #ABOARD
+    bne 2f
+    ldrb r0, [r4, #1]
+    cmp r0, r7
+    subne r8, r8, #1
+    bne 2f
+    gld r0, p_eta
+    bl crew_lands
+    cmp r0, #0
+    subne r8, r8, #1
+2:  next_request 1b
+    cmp r8, #0
+    blt 9f                      @ not even for the person served
+    each_request
+3:  ldr r0, [r5]
+    cmp r0, #WAITING
+    bne 4f
+    ldrb r0, [r4]
+    cmp r0, r7
+    bne 4f
+    gld r0, a_serve
+    cmp r0, r6
+    beq 4f
+    subs r8, r8, #1
+    bpl 4f
+    orr r9, r9, #F_K1
+    ldrh r0, [r4, #10]
+    setarg 1, r0
+    b 9f
+4:  next_request 3b
+9:  pop {r4-r6, r8, lr}
     bx lr
 
 @ Remember that the berth asked for turned us away.
@@ -358,6 +444,8 @@ fn say_plan
     mov r0, #T_PLAN
     bl say_on
     mov r0, #T_NOTE
+    bl say_on
+    mov r0, #T_SEATS
     bl say_on
     bl say_end
     pop {lr}
@@ -442,13 +530,37 @@ fn say_berth
     gld r0, ships
     mov r0, r0, lsr r4
     tst r0, #1
-    moveq r0, #0
-    beq 9f
+    beq 1f
     know F_SHIP
+1:  mov r0, r4
+    bl awaited
+    cmp r0, #0
+    beq 2f
+    know F_WAIT
+    gld r0, hold
+    setarg 3, r0
+2:  gld r0, facts
+    cmp r0, #0
+    beq 9f
     mov r0, #T_BERTH
     bl say_line
     mov r0, #1
 9:  pop {r4, lr}
+    bx lr
+
+@ Is she lying still until the time comes to sail for berth r0? Returns r0 = 1.
+fn awaited
+    gld r1, dest
+    cmp r0, r1
+    gldeq r1, left
+    cmpeq r1, #0
+    movne r0, #0
+    bxne lr
+    gld r0, now
+    gld r1, hold
+    cmp r0, r1
+    movhs r0, #0
+    movlo r0, #1
     bx lr
 
 @ Tell the player what the clock has done, one thing at a time.
@@ -510,8 +622,33 @@ tell_calls:
     cmp r0, #WAITING
     bne 9f
     sfx calls
+    bl say_start
     mov r0, #T_CALLS
-    bl announce
+    bl say_on
+    gld r0, open                @ in open water they remember the last time
+    cmp r0, #0
+    beq 1f
+    gld r1, night
+    add r1, r1, #0x500
+    add r1, r1, r6, lsl #4
+    ldrb r1, [r1, #4]
+    movs r1, r1, lsr #1
+    beq 1f
+    sub r1, r1, #1
+    gld r0, sv_past
+    mov r2, r1, lsl #1
+    mov r0, r0, lsr r2
+    ands r0, r0, #3
+    beq 1f
+    add r1, r1, r1, lsl #1
+    add r1, r1, r0
+    ldr r0, =M_KNOW - 1
+    add r0, r0, r1
+    setarg 2, r0
+    mov r0, #T_KNOWS
+    bl say_on
+1:  bl say_end
+    gset mode, MD_TOLD
 9:  pop {lr}
     bx lr
 
@@ -572,7 +709,7 @@ tell_lands:
     cmp r0, r1
     moveq r2, #F_BEST
     movne r2, #F_LEAVE
-1:  cmp r7, #1                  @ late is nothing to grin about
+1:    cmp r7, #1                  @ late is nothing to grin about
     moveq r2, #F_LATE
     moveq r0, #1
     gsteq r0, face
@@ -636,6 +773,14 @@ tell_full:
     bl who
     ldr r0, =M_LOG_FULL
     bl log_add
+    bl aboard_now
+    cmp r0, #2
+    bhs 1f
+    know F_K1                   @ she keeps the other seat for somebody
+    gld r0, o_serve
+    bl name_of
+    setarg 1, r0
+1:
     mov r0, #T_FULL
     bl announce
     pop {lr}
@@ -698,22 +843,19 @@ tell_docks:
 9:  pop {lr}
     bx lr
 
-@ A ship took berth r6, or left it. Time waits if that matters to somebody.
+@ A ship took berth r6, or left it. Time waits for every one that comes, and for
+@ one that leaves if that matters to somebody.
 tell_comes:
     push {r8, lr}
     mov r8, #T_COMES
     ldr r0, =M_LOG_COME
-    b 1f
+    bl ship_news
+    b 2f
 tell_frees:
     push {r8, lr}
     mov r8, #T_FREES
     ldr r0, =M_LOG_FREE
-1:  mov r1, r6
-    bl log_add
-    setarg 1, r6
-    mov r0, r6
-    bl crew_sails
-    setarg 6, r0
+    bl ship_news
     mov r0, r6
     bl matters
     cmp r0, #0
@@ -726,6 +868,17 @@ tell_frees:
     mov r0, r8
     bl announce
 9:  pop {r8, lr}
+    bx lr
+
+ship_news:
+    push {lr}
+    mov r1, r6
+    bl log_add
+    setarg 1, r6
+    mov r0, r6
+    bl crew_sails
+    setarg 6, r0
+    pop {lr}
     bx lr
 
 @ Is anybody bound for berth r0, or waiting there, or is she? Returns r0 = 1.

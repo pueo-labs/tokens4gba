@@ -2,6 +2,7 @@
 
 use super::paint::speck;
 use super::rules::*;
+use std::collections::BTreeSet;
 
 /// A person or a load, and how the radio tells it.
 #[derive(Clone)]
@@ -130,6 +131,7 @@ fn fare(
             keeper: ask == Keeper,
             appears,
             due,
+            known: known(name),
         },
         name: name.into(),
         card: card.into(),
@@ -1045,6 +1047,13 @@ const WHO: [(&str, u8, [&str; 5]); 16] = [
     ),
 ];
 
+/// Which of them a name belongs to, if any. They turn up on the rota too.
+fn known(name: &str) -> u8 {
+    let plain = |s: &str| s.trim_start_matches("The ").to_lowercase();
+    let at = WHO.iter().position(|w| plain(w.0) == plain(name));
+    at.map_or(NOBODY, |i| i as u8)
+}
+
 pub const SHIFTS: usize = 24;
 
 /// A generated shift. The seed fixes everything, and the packer keeps only
@@ -1138,28 +1147,79 @@ pub type Log = Vec<(u16, Act)>;
 /// Play the best sequence of orders a beam search can find. Trying fewer orders
 /// leaves more room in the beam, so it looks both ways.
 pub fn solve(night: &Night, width: usize) -> (u16, Log) {
-    let [free, plain] = [true, false].map(|swap| search(night, width, 4, swap, &|h| h.points));
+    let points = |h: &Harbor| h.points;
+    let [free, plain] =
+        [true, false].map(|swap| search(night, width, &ANY, swap, &points, &mut |_, _| {}));
     if plain.0 > free.0 { plain } else { free }
 }
 
+/// Every exception there is.
+pub const ANY: [u8; 4] = [CLEAR, TIDE, FOG, TAKEN];
+
 /// The same search by a dispatcher who only ever asks for the berth on the
-/// card, with or without leave to turn.
-pub fn solve_by_the_card(night: &Night, width: usize, leave: bool) -> u16 {
-    search(night, width, if leave { 4 } else { 1 }, false, &|h| {
-        h.points
-    })
-    .0
+/// card, and knows only these exceptions.
+pub fn solve_by_the_card(night: &Night, width: usize, exceptions: &[u8]) -> u16 {
+    let points = |h: &Harbor| h.points;
+    search(night, width, exceptions, false, &points, &mut |_, _| {}).0
+}
+
+/// Who landed, where, in which order: two nights that differ in this were
+/// played in different ways.
+pub type Course = Vec<(u8, u8)>;
+
+/// Every course the search finds that lands everybody for this many points.
+pub fn courses(night: &Night, width: usize, points: u16) -> BTreeSet<Course> {
+    let mut out = BTreeSet::new();
+    for swap in [true, false] {
+        let mut keep = |h: &Harbor, log: &Log| {
+            if h.over() && h.points >= points && h.seats.iter().all(|s| *s != Seat::Aboard) {
+                out.insert(replay(night, log).1);
+            }
+        };
+        search(night, width, &ANY, swap, &|h| h.points, &mut keep);
+    }
+    out.retain(|c| c.len() == night.requests.len());
+    out
+}
+
+/// Play a night again from what was done in it.
+pub fn replay<'n>(night: &'n Night, log: &Log) -> (Harbor<'n>, Course) {
+    let (mut h, mut course) = (Harbor::new(night), Course::new());
+    let mut log = log.iter().peekable();
+    loop {
+        for e in std::mem::take(&mut h.events) {
+            if let Event::Lands(i, _) = e {
+                course.push((i, h.node));
+            }
+        }
+        if h.asks != 0 {
+            let i = h.asks.trailing_zeros() as u8;
+            let yes = log.next_if(|a| **a == (h.now, Act::LetOff(i))).is_some();
+            h.answer(i, yes);
+        } else if h.over() {
+            return (h, course);
+        } else if let Some((_, Act::Give(o))) = log.next_if(|a| a.0 == h.now) {
+            h.send(*o);
+        } else {
+            h.tick();
+        }
+    }
 }
 
 /// The most people anybody can find a way to land.
 pub fn land_most(night: &Night, width: usize) -> (u16, Log) {
-    search(night, width, 4, true, &|h| {
-        h.seats.iter().filter(|s| **s == Seat::Done).count() as u16
-    })
+    search(
+        night,
+        width,
+        &ANY,
+        true,
+        &|h| h.seats.iter().filter(|s| **s == Seat::Done).count() as u16,
+        &mut |_, _| {},
+    )
 }
 
 /// Every order worth trying from here.
-fn orders(h: &Harbor, exceptions: u8, swap: bool) -> Vec<Order> {
+fn orders(h: &Harbor, exceptions: &[u8], swap: bool) -> Vec<Order> {
     let mut out = Vec::new();
     for (i, r) in h.night.requests.iter().enumerate() {
         let order = |place, unless| Order {
@@ -1170,7 +1230,7 @@ fn orders(h: &Harbor, exceptions: u8, swap: bool) -> Vec<Order> {
         match h.seats[i] {
             Seat::Waiting if r.from != h.node => out.push(order(r.from, 0)),
             Seat::Aboard => {
-                out.extend((0..exceptions).map(|u| order(r.to, u)));
+                out.extend(exceptions.iter().map(|u| order(r.to, *u)));
                 out.extend(
                     (0..PLACES as u8)
                         .filter(|p| swap && *p != r.to && h.lands(r, *p, h.now).is_ok())
@@ -1191,9 +1251,10 @@ fn orders(h: &Harbor, exceptions: u8, swap: bool) -> Vec<Order> {
 fn search(
     night: &Night,
     width: usize,
-    exceptions: u8,
+    exceptions: &[u8],
     swap: bool,
     worth: &dyn Fn(&Harbor) -> u16,
+    seen: &mut dyn FnMut(&Harbor, &Log),
 ) -> (u16, Log) {
     let mut beam = vec![(Harbor::new(night), Log::new())];
     let mut best: (u16, Log) = (0, Log::new());
@@ -1240,6 +1301,7 @@ fn search(
         }
         for (h, log, running) in tried {
             let points = worth(&h);
+            seen(&h, &log);
             if points > best.0 || points == best.0 && log.len() < best.1.len() {
                 best = (points, log.clone());
             }
@@ -1357,7 +1419,10 @@ pub fn table(night: &Night, mut book: impl FnMut(usize) -> [u16; 3]) -> Vec<u8> 
     out.extend(night.flags.iter().zip(streams(night)).map(|(f, s)| f | s));
     for (i, r) in night.requests.iter().enumerate() {
         let [name, card, rule] = book(i);
-        out.extend([r.from, r.to, r.need, r.strict.into(), r.keeper.into(), 0]);
+        // Who it is, counted from one, goes beside the keeper's mark.
+        let who = if r.known < 16 { r.known + 1 } else { 0 };
+        let who = who << 1 | u8::from(r.keeper);
+        out.extend([r.from, r.to, r.need, r.strict.into(), who, 0]);
         for v in [r.appears, r.due, name, card, rule] {
             out.extend(v.to_le_bytes());
         }

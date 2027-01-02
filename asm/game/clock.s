@@ -116,37 +116,66 @@ calls:
     pop {lr}
     bx lr
 
-@ Waiting passengers at this berth board while there are seats.
+@ Waiting passengers at this berth board while there are seats: first whoever
+@ the voyage was for. While she waits to fetch somebody elsewhere she keeps them
+@ a seat.
 come_aboard:
-    push {r4-r6, lr}
-    each_request
-1:  ldr r0, [r5]
+    push {r4-r8, lr}
+    mov r7, #2                  @ seats to fill
+    gld r8, o_serve
+    mov r0, r8
+    bl crew_fare
     cmp r0, #WAITING
-    bne 2f
+    bne 1f
     ldrb r0, [r4]
     gld r1, node
     cmp r0, r1
-    bne 2f
+    bne 11f
+    mov r6, r8
+    add r5, r11, #g_seats
+    add r5, r5, r6, lsl #2
+    bl take_seat
+    b 1f
+11: gld r0, dest
+    cmp r0, #NOWHERE
+    movne r7, #1
+1:  each_request
+2:  cmp r6, r8
+    blne take_seat
+    next_request 2b
+    mov r0, #0
+    gst r0, full
+    pop {r4-r8, lr}
+    bx lr
+
+@ Person r6 boards if they wait here and there is a seat. r4 = request, r5 =
+@ their state, r7 = seats.
+take_seat:
+    push {lr}
+    ldr r0, [r5]
+    cmp r0, #WAITING
+    bne 9f
+    ldrb r0, [r4]
+    gld r1, node
+    cmp r0, r1
+    bne 9f
     bl aboard_now
-    cmp r0, #2
+    cmp r0, r7
     blo 4f
     gld r0, full
     mov r0, r0, lsr r6
     tst r0, #1
-    beq 2f
+    beq 9f
     mov r0, r6, lsl #8
     orr r0, r0, #EV_FULL
     bl tell
-    b 2f
+    b 9f
 4:  mov r0, #ABOARD
     str r0, [r5]
     mov r0, r6, lsl #8
     orr r0, r0, #EV_BOARDS
     bl tell
-2:  next_request 1b
-    mov r0, #0
-    gst r0, full
-    pop {r4-r6, lr}
+9:  pop {lr}
     bx lr
 
 @ Returns r0 = how many are aboard. Changes r1 to r3.
@@ -162,19 +191,23 @@ fn aboard_now
     bx lr
 
 @ Put person r6 ashore. r4 = request, r5 = their state, r7 = berth, and r0 = 1
-@ if they were told of this turn beforehand.
+@ if their own berth shut on the way, and there was leave to turn.
 go_ashore:
     push {r8, lr}
-    mov r8, r0
-    ldrb r0, [r4, #1]
-    cmp r0, r7
-    cmpne r8, #1
-    moveq r8, #3                @ where they asked to go, or a turn by leave
+    cmp r0, #1
+    ldrbne r0, [r4, #1]
+    cmpne r0, r7
+    moveq r8, #3                @ where they asked to go, or a turn foreseen
     movne r8, #2                @ near enough
     ldrh r0, [r4, #8]
     gld r1, now
     cmp r1, r0
-    movhi r8, #1                @ late
+    bls 1f
+    mov r8, #1                  @ late
+    gld r0, tardy
+    orr r0, r0, r8, lsl r6
+    gst r0, tardy
+1:
     mov r0, #LANDED
     str r0, [r5]
     gld r0, points
@@ -188,7 +221,7 @@ go_ashore:
     orr r0, r0, #EV_LANDS
     bl tell
     ldrb r0, [r4, #4]
-    cmp r0, #0
+    tst r0, #1                  @ the keeper
     beq 9f
     bl lamp_lit                 @ was it dark until now?
     eor r0, r0, #1
@@ -234,15 +267,13 @@ lie:
     bl crew_lands
     cmp r0, #0
     beq 4f
-    gld r1, docking             @ no good: say so once, on coming alongside
+    gld r1, docking             @ no good: say so if she came for their sake
     cmp r1, #0
+    cmpne r8, #0
     beq 7f
-    gld r1, said
-    mov r2, #1
-    tst r1, r2, lsl r6
+    gld r1, o_serve
+    cmp r1, r6
     bne 7f
-    orr r1, r1, r2, lsl r6
-    gst r1, said
     mov r0, r0, lsl #16
     orr r0, r0, r6, lsl #8
     orr r0, r0, #EV_STAYS
@@ -281,7 +312,9 @@ lie:
     orr r0, r0, #EV_ASKS
     bl tell
     b 7f
-6:  mov r0, r9
+6:  cmp r9, #0
+    gldne r0, turned
+    moveq r0, #0
     bl go_ashore
 7:  next_request 3b
     cmp r8, #0
@@ -408,6 +441,7 @@ decide:
     gld r3, dest
     cmp r2, r3
     beq 5f
+    gst r0, turned              @ GO is 0 and DIVERT 1
     gst r1, eta
     gst r2, dest
     cmp r0, #GO
@@ -521,6 +555,8 @@ fn accept_plan
     gst r0, o_unless
     gld r0, p_place
     gst r0, dest
+    mov r0, #0
+    gst r0, turned
     gld r0, p_eta
     gst r0, eta
     gld r0, p_verdict

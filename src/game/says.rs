@@ -9,9 +9,10 @@
 //! Blanks: `\x10` and `\x11` are the berth ordered and another one, `\x16` an
 //! arrival, `\x17` the end of a wait, `\x03` the person served, `\x06` and
 //! `\x08` somebody who would be late and when they were due, `\x09` when a ship
-//! sails. Lines about one person use `\x1c` for the name.
+//! sails, and `\x1d` somebody who will find no seat. Lines about one person use `\x1c` for the name.
 
 use super::rules::*;
+use super::text::LINES;
 
 // Facts, one bit each.
 /// What is in the way.
@@ -51,7 +52,7 @@ pub const F_WARY: u32 = 1 << 20;
 pub const F_LEAVE: u32 = 1 << 21;
 /// There is another ship in the berth ordered.
 pub const F_SHIP: u32 = 1 << 22;
-/// Both seats are taken and nobody gets off there.
+/// Both seats are taken, and nobody aboard is bound for that berth.
 pub const F_FULL: u32 = 1 << 23;
 /// She is at a mark, not a berth.
 pub const F_MARK: u32 = 1 << 24;
@@ -59,7 +60,11 @@ pub const F_LIT: u32 = 1 << 25;
 pub const F_RAIN: u32 = 1 << 26;
 /// The fog bank is over the harbor.
 pub const F_BANK: u32 = 1 << 27;
-/// Which of several, for lines about one event.
+/// Which of several, for lines about one event. About a plan the first means
+/// that somebody who waits there will find no seat, the second that the person
+/// served could step off where she lies, and the third that the only other
+/// berths for them are in the fog. The fourth is that somebody aboard could
+/// step off there and make room.
 pub const F_K1: u32 = 1 << 28;
 pub const F_K2: u32 = 1 << 29;
 pub const F_K3: u32 = 1 << 30;
@@ -100,10 +105,10 @@ pub const FACTS: [(&str, u32); 32] = [
     ("K4", F_K4),
 ];
 
-pub const TOPICS: [&str; 25] = [
+pub const TOPICS: [&str; 27] = [
     "CAUSE", "PLAN", "NOTE", "WARN", "STOP", "HOLDS", "SLIPS", "REOPEN", "CALLS", "BOARDS",
     "LANDS", "STAYS", "FULL", "ASKS", "RELIT", "DARK", "LAST", "DOCKS", "COMES", "FREES", "MUSE",
-    "HALT", "LOGWAY", "LOGBOOK", "BERTH",
+    "HALT", "LOGWAY", "LOGBOOK", "BERTH", "SEATS", "KNOWS",
 ];
 
 pub fn topic(name: &str) -> u8 {
@@ -121,6 +126,7 @@ pub struct Scene<'h, 'n> {
     pub goal: u8,
     pub args: [u32; 8],
     pub trouble: [u32; PLACES],
+    pub past: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -220,7 +226,10 @@ impl<'n> Scene<'_, 'n> {
 
     /// The card lets this person land at a berth at minute `at`.
     fn ashore(&self, who: u8, to: u8, at: u16) -> bool {
-        let r = &self.h.night.requests[who as usize];
+        self.ashore_as(&self.h.night.requests[who as usize], to, at)
+    }
+
+    fn ashore_as(&self, r: &Request, to: u8, at: u16) -> bool {
         let flooded = self.h.night.tide[usize::from(at).min(TABLE - 1)] >= 96;
         let card =
             r.to == to || !r.strict && SERVES[to as usize] >> r.need & 1 != 0 && r.from != to;
@@ -240,16 +249,40 @@ impl<'n> Scene<'_, 'n> {
         self.h.seats[self.who as usize] == Seat::Done && self.h.node == self.place(1)
     }
 
-    fn nowhere_else(&self) -> bool {
-        // She does not turn from fog into fog, and lying here is no turn.
-        let fear =
-            self.h.plan.cause == FOG || self.h.plan.cause == CLEAR && self.h.put.unless == FOG;
+    /// She lies at another berth than the one ordered, and it would do.
+    fn step_off(&self) -> bool {
         self.aboard()
-            && !(0..PLACES as u8).any(|p| {
-                p != self.place(0)
-                    && !(self.h.docked && p == self.h.node)
-                    && !(fear && AT[p as usize].0 >= self.h.fog())
-                    && self.helps(p)
+            && self.h.docked
+            && self.h.node != self.place(0)
+            && self.ashore(self.who, self.h.node, self.h.now)
+    }
+
+    fn nowhere_else(&self) -> bool {
+        self.aboard()
+            && !self.step_off()
+            && !(0..PLACES as u8).any(|p| p != self.place(0) && self.helps(p))
+    }
+
+    /// No other wait would bring her there sooner than the time she gave.
+    fn no_sooner(&self) -> bool {
+        let (start, to) = (self.h.from.1, self.place(0));
+        !(start + 1..self.time(2)).take(90).any(|t| {
+            let there = self.arrival(t, to, 0);
+            there.is_some_and(|(at, _)| at < self.time(2) && self.open(to, at))
+        })
+    }
+
+    /// Leave was given to turn from this trouble. She may only wait or stop if
+    /// turning would not help.
+    fn obeys(&self) -> bool {
+        let p = self.h.plan;
+        p.cause == CLEAR
+            || p.cause != self.h.put.unless
+            || !(0..PLACES as u8).any(|q| {
+                q != self.place(0)
+                    && !(self.h.docked && q == self.h.node)
+                    && !(p.cause == FOG && AT[q as usize].0 >= self.h.fog())
+                    && self.helps(q)
             })
     }
 
@@ -367,7 +400,7 @@ pub static SAYS: &[Line] = &[
             && by(s, s.h.from.1, s.place(1)) && s.ashore(s.who, s.place(1), s.time(2))),
     say("PLAN", "WAIT", F_WAIT, 0,
         "I can wait until \x01\x17\x02, there by \x16.",
-        |s| s.time(3) > s.h.from.1 && by(s, s.time(3), s.place(0))),
+        |s| s.time(3) > s.h.from.1 && by(s, s.time(3), s.place(0)) && s.no_sooner() && s.obeys()),
     say("PLAN", "LYING_HERE", F_NO | F_HERE, 0,
         "We are lying at \x10 now.",
         |s| s.h.docked && s.h.left == 0 && s.h.node == s.place(0)),
@@ -383,8 +416,14 @@ pub static SAYS: &[Line] = &[
     say("PLAN", "HINT_EAST", F_NO | F_OTHER | F_EAST, 0,
         "\x01\x11\x02 would do for \x03.",
         |s| s.helps(s.place(1))),
+    say("PLAN", "HINT_HERE", F_NO | F_ABOARD | F_K2, 0,
+        "\x03 could step off right here.",
+        |s| s.step_off()),
+    say("PLAN", "HINT_FOGGED", F_NO | F_ABOARD | F_K3, 0,
+        "\x01\x11\x02 would do for \x03, but it is in the fog too.",
+        |s| s.helps(s.place(1)) && AT[s.place(1) as usize].0 >= s.h.fog()),
     say("PLAN", "NO_OTHER", F_NO | F_ABOARD, 0,
-        "I can reach nowhere else that will do for \x03.",
+        "I can reach nowhere else now that will do for \x03.",
         |s| s.nowhere_else()),
     say("PLAN", "FETCH_ONLY", F_NO | F_FETCH, 0,
         "\x03 waits there and nowhere else.",
@@ -400,10 +439,6 @@ pub static SAYS: &[Line] = &[
     say("NOTE", "LATE", F_LATE, F_NO,
         "Late, though: due \x08.",
         |s| s.late == s.who && s.late()),
-    say("NOTE", "NO_SEAT", F_FULL, F_NO,
-        "I have no seat for \x03 yet.",
-        |s| s.waits_there() && s.h.all(Seat::Aboard).count() == 2
-            && !s.h.all(Seat::Aboard).any(|(i, _)| s.ashore(i, s.goal, s.time(2)))),
     say("NOTE", "NO_LANDING", F_GO | F_ABOARD, F_ASHORE,
         "That is no landing for \x03.",
         |s| s.aboard() && !s.ashore(s.who, s.goal, s.time(2))),
@@ -413,8 +448,16 @@ pub static SAYS: &[Line] = &[
     say("NOTE", "IF_NOT", F_GO | F_LEAVE | F_OTHER, F_HERE,
         "If not, \x11 would do for \x03.",
         |s| s.place(1) != s.place(0) && s.helps(s.place(1))),
+    say("NOTE", "IF_NOT_HERE", F_GO | F_LEAVE | F_ABOARD | F_K2, F_HERE,
+        "\x03 could step off right here, mind.",
+        |s| s.step_off()),
+    say("NOTE", "IF_NOT_FOGGED", F_GO | F_LEAVE | F_ABOARD | F_K3, F_HERE,
+        "Nowhere else clear of the fog will do for \x03.",
+        |s| s.aboard() && !(0..PLACES as u8).any(|p| {
+            p != s.place(0) && AT[p as usize].0 < s.h.fog() && s.helps(p)
+        })),
     say("NOTE", "IF_NOT_ALONE", F_GO | F_LEAVE | F_ABOARD, F_HERE,
-        "I can reach nowhere else for \x03, mind.",
+        "I can reach nowhere else now for \x03, mind.",
         |s| s.nowhere_else()),
     say("NOTE", "IF_NOT_FETCH", F_GO | F_LEAVE | F_FETCH, 0,
         "\x03 waits there and nowhere else.",
@@ -425,6 +468,31 @@ pub static SAYS: &[Line] = &[
     say("NOTE", "WARY", F_GO | F_WARY, F_HERE,
         "It has turned us away before.",
         |s| s.trouble[s.place(0) as usize] >= 2),
+
+    // Is there a seat, and whom does it leave behind?
+    say("SEATS", "NO_SEAT_IF", F_FULL | F_K4, F_NO,
+        "No seat for \x03 unless somebody steps off there.",
+        |s| s.waits_there() && s.h.all(Seat::Aboard).count() == 2
+            && s.h.all(Seat::Aboard).any(|(i, _)| s.ashore(i, s.goal, s.time(2)))),
+    say("SEATS", "NO_SEAT", F_FULL, F_NO,
+        "I have no seat for \x03 yet.",
+        |s| s.waits_there() && s.h.all(Seat::Aboard).count() == 2
+            && !s.h.all(Seat::Aboard).any(|(i, _)| s.ashore(i, s.goal, s.time(2)))),
+    say("SEATS", "NO_SEAT_THEN", F_K1, F_NO,
+        "No seat then for \x1d.",
+        |s| {
+            // Who stays aboard, the person fetched, and all who come before.
+            let stay = s.h.all(Seat::Aboard).filter(|(_, r)| {
+                r.to != s.goal || r.to == EAST && !s.ashore_as(r, EAST, s.time(2))
+            });
+            let left = s.place(1);
+            let first = s.h.all(Seat::Waiting).filter(|(i, r)| {
+                r.from == s.goal && *i < left && *i != s.who
+            });
+            left != s.who
+                && s.h.fare(left, Seat::Waiting).is_some_and(|r| r.from == s.goal)
+                && stay.count() + 1 + first.count() >= 2
+        }),
 
     // The same warnings for news on the way.
     say("WARN", "NEWS_OVER", F_OVER, 0,
@@ -440,13 +508,16 @@ pub static SAYS: &[Line] = &[
     // Under way.
     say("STOP", "ANCHOR", F_MARK, 0,
         "Anchoring, ten minutes lost. Orders?",
-        |s| s.h.node as usize >= PLACES && s.h.left == 10 && s.h.dest == NOWHERE),
+        |s| s.h.node as usize >= PLACES && s.h.left == 10 && s.h.dest == NOWHERE
+            && s.obeys()),
     say("STOP", "STAY", 0, 0,
         "We stay here. Orders?",
-        |s| (s.h.node as usize) < PLACES && s.h.left == 0 && s.h.dest == NOWHERE),
+        |s| (s.h.node as usize) < PLACES && s.h.left == 0 && s.h.dest == NOWHERE
+            && s.obeys()),
     say("HOLDS", "HOLDS", F_WAIT, 0,
         "Holding until \x01\x17\x02, then \x10 by \x16.",
-        |s| s.h.hold == s.time(3) && s.time(3) > s.h.now && by(s, s.time(3), s.place(0))),
+        |s| s.h.hold == s.time(3) && s.time(3) > s.h.now && by(s, s.time(3), s.place(0))
+            && s.no_sooner() && s.obeys()),
     say("SLIPS", "SOONER", F_K1, 0,
         "Better going than I feared. \x01\x11\x02 by \x16 now.",
         |s| s.h.dest == s.place(1) && s.h.eta == s.time(2)),
@@ -473,7 +544,7 @@ pub static SAYS: &[Line] = &[
     say("LANDS", "LANDS_LEAVE", F_LEAVE, 0,
         "\x01\x1c\x02 ashore at \x11, as you gave me leave. Full marks.",
         |s| landed(s) && s.h.now <= s.fare().due && s.fare().to != s.place(1)
-            && s.h.order.place == s.fare().to && s.h.order.unless != CLEAR),
+            && s.h.turned && s.h.order.place == s.fare().to && s.h.order.unless != CLEAR),
     say("LANDS", "LANDS_NEAR", 0, 0,
         "\x01\x1c\x02 ashore at \x11. Near enough.",
         |s| landed(s) && s.h.now <= s.fare().due && s.fare().to != s.place(1)),
@@ -492,6 +563,12 @@ pub static SAYS: &[Line] = &[
     say("STAYS", "STAYS_BACK", F_K4, 0,
         "\x01\x1c\x02 came aboard here. That would be no trip at all.",
         |s| s.aboard() && s.fare().from == s.h.node),
+    say("FULL", "FULL_KEPT", F_K1, 0,
+        "No seat for \x01\x1c\x02. I am keeping one for \x1d.",
+        |s| s.h.seats[s.who as usize] == Seat::Waiting && s.fare().from == s.h.node
+            && s.h.all(Seat::Aboard).count() == 1 && s.h.dest != NOWHERE
+            && s.h.order.serve == s.place(1)
+            && s.h.fare(s.place(1), Seat::Waiting).is_some_and(|r| r.from != s.h.node)),
     say("FULL", "FULL", 0, 0,
         "No seat for \x01\x1c\x02 yet. I carry two at a time and no more.",
         |s| s.h.seats[s.who as usize] == Seat::Waiting && s.fare().from == s.h.node
@@ -523,7 +600,20 @@ pub static SAYS: &[Line] = &[
         "The ship at \x01\x11\x02 has sailed. The berth is free.",
         |s| s.h.ships >> s.place(1) & 1 == 0
             && s.h.night.taken[usize::from(s.h.now)] >> s.place(1) & 1 == 0),
-    // The card of a berth with a ship in it. Other berths have a fixed card.
+    // In open water they remember the last time, on the rota or since. The
+    // words are theirs, so the line is all blank.
+    say("KNOWS", "KNOWS", 0, 0,
+        "\x1e",
+        |s| {
+            let known = s.fare().known;
+            let past = s.past >> (known * 2) & 3;
+            past != 0 && s.args[2] as usize == memory(known, past as u8)
+        }),
+    // The card of a berth there is news of. Other berths have a fixed card.
+    say("BERTH", "BERTH_WAIT", F_WAIT, 0,
+        "\x01\x10\x02\nWaiting until \x01\x17\x02, and then we go.",
+        |s| s.h.left == 0 && s.h.dest == s.place(0)
+            && s.h.hold == s.time(3) && s.h.hold > s.h.now),
     say("BERTH", "BERTH_SHIP", F_SHIP, 0,
         "\x01\x10\x02\nAnother ship has the berth until \x09.",
         |s| s.h.ships >> s.place(0) & 1 != 0 && sails(s.h, s.place(0)) == s.time(6)),
@@ -642,14 +732,15 @@ pub struct Speech {
 
 impl Speech {
     /// The lines whose condition does not hold.
-    pub fn lies(&self, h: &Harbor, trouble: [u32; PLACES]) -> Vec<Line> {
+    pub fn lies(&self, h: &Harbor, mate: &Mate) -> Vec<Line> {
         let scene = Scene {
             h,
             who: self.who,
             late: self.late,
             goal: self.goal,
             args: self.args,
-            trouble,
+            trouble: mate.trouble,
+            past: mate.past,
         };
         let lines = self.lines.iter().copied();
         lines.filter(|l| !(l.holds)(&scene)).collect()
@@ -664,6 +755,38 @@ pub struct Mate {
     pub book: Vec<Line>,
     /// How often each berth has turned them away.
     pub trouble: [u32; PLACES],
+    /// In open water, how the last trip went for each of the people there, two
+    /// bits each. On the rota, nothing.
+    pub past: u32,
+}
+
+/// How a trip went: in time, late, or not at all.
+pub const IN_TIME: u8 = 1;
+pub const TARDY: u8 = 2;
+pub const LEFT: u8 = 3;
+
+/// The line of `LINES` in which somebody remembers that.
+pub fn memory(known: u8, past: u8) -> usize {
+    let first = LINES.iter().position(|l| l.0 == "KNOW").expect("memories");
+    first + usize::from(known) * 3 + usize::from(past) - 1
+}
+
+/// What is remembered once a watch is over. Whoever never called has nothing
+/// new to remember.
+pub fn remember(past: u32, h: &Harbor) -> u32 {
+    let mut past = past;
+    for (i, r) in h.night.requests.iter().enumerate() {
+        let went = match h.seats[i] {
+            Seat::Unseen => continue,
+            Seat::Done if h.tardy >> i & 1 == 0 => IN_TIME,
+            Seat::Done => TARDY,
+            _ => LEFT,
+        };
+        if r.known < 16 {
+            past = past & !(3 << (r.known * 2)) | u32::from(went) << (r.known * 2);
+        }
+    }
+    past
 }
 
 impl Default for Mate {
@@ -671,6 +794,7 @@ impl Default for Mate {
         Self {
             book: SAYS.to_vec(),
             trouble: [0; PLACES],
+            past: 0,
         }
     }
 }
@@ -762,16 +886,36 @@ fn plan_facts(h: &Harbor, trouble: &[u32; PLACES]) -> (u32, [u32; 8]) {
         set(aboard.is_some_and(ashore), F_ASHORE);
         set(aboard.is_some_and(|r| r.to == p.place), F_BEST);
         set(slow(h, start, t + p.wait, p.place), F_SLOW);
+        let bound = |r: &Request| r.to == p.place && ashore(r);
         let full =
-            h.all(Seat::Aboard).count() == SEATS && !h.all(Seat::Aboard).any(|(_, r)| ashore(r));
-        set(full && h.fare(o.serve, Seat::Waiting).is_some(), F_FULL);
+            h.all(Seat::Aboard).count() == SEATS && !h.all(Seat::Aboard).any(|(_, r)| bound(r));
+        let full = full && h.fare(o.serve, Seat::Waiting).is_some();
+        set(full, F_FULL);
+        set(full && h.all(Seat::Aboard).any(|(_, r)| ashore(r)), F_K4);
         let (w, l) = warnings(h, o.serve, o.place, p.place, p.eta);
         f |= w;
         late = l;
     }
+    let mut other = p.other;
+    if other == NOWHERE
+        && let Some(r) = aboard
+    {
+        let fear = if p.cause == CLEAR { o.unless } else { p.cause };
+        if h.docked && h.node != o.place && h.lands(r, h.node, t).is_ok() {
+            f |= F_K2;
+            other = h.node;
+        } else if fear == FOG {
+            other = h.another(start, t, o, CLEAR).0;
+            f |= if other != NOWHERE { F_K3 } else { 0 };
+        }
+    }
+    if p.verdict != REFUSE && h.fare(o.serve, Seat::Waiting).is_some() {
+        other = left_behind(h, o.serve, p.place, p.eta);
+        f |= if other != NOBODY { F_K1 } else { 0 };
+    }
     let args = [
         o.place.into(),
-        p.other.into(),
+        other.into(),
         p.eta.into(),
         (t + p.wait).into(),
         o.serve.into(),
@@ -780,6 +924,20 @@ fn plan_facts(h: &Harbor, trouble: &[u32; PLACES]) -> (u32, [u32; 8]) {
         late.into(),
     ];
     (f, args)
+}
+
+/// Who would still be waiting there after this person has come aboard? Only
+/// those whose own berth it is are sure to get off.
+fn left_behind(h: &Harbor, serve: u8, place: u8, eta: u16) -> u8 {
+    let off = |r: &Request| r.to == place && h.lands(r, place, eta).is_ok();
+    let stay = h.all(Seat::Aboard).filter(|(_, r)| !off(r)).count();
+    let others = h
+        .all(Seat::Waiting)
+        .filter(|(i, r)| *i != serve && r.from == place);
+    match (SEATS - stay).checked_sub(1) {
+        Some(free) => others.skip(free).map(|f| f.0).next().unwrap_or(NOBODY),
+        None => NOBODY,
+    }
 }
 
 fn due(h: &Harbor, who: u8) -> u32 {
@@ -811,7 +969,7 @@ impl Mate {
             self.trouble[h.put.place as usize] += 1;
         }
         let (f, args) = plan_facts(h, &self.trouble);
-        let mut told = self.speech(&["CAUSE", "PLAN", "NOTE"], f, args, h.put.serve, 0);
+        let mut told = self.speech(&["CAUSE", "PLAN", "NOTE", "SEATS"], f, args, h.put.serve, 0);
         told.goal = p.place;
         let log = |topic: &str, time: u32| {
             let args = [h.now.into(), args[0], time, 0, 0, 0, 0, 0];
@@ -843,7 +1001,21 @@ impl Mate {
             Event::Docks(_) if !last => return None,
             // Out and back in the same minute, when the keeper got there.
             Event::Dark if h.lamp() => return None,
-            Event::Calls(a) => person("CALLS", a, 0, fare(a).from, 0),
+            Event::Calls(a) => {
+                let known = fare(a).known;
+                let past = if known < 16 {
+                    self.past >> (known * 2) & 3
+                } else {
+                    0
+                };
+                if past == 0 {
+                    return Some(person("CALLS", a, 0, fare(a).from, 0));
+                }
+                let line = memory(known, past as u8) as u32;
+                let mut s = person("CALLS", a, 0, fare(a).from, line);
+                s.lines.extend(pick(&self.book, "KNOWS", 0, 0));
+                s
+            }
             Event::Boards(a) => {
                 let mut s = person("BOARDS", a, 0, fare(a).to, 0);
                 let bound = fare(a).to == h.dest || fare(a).to == h.order.place;
@@ -868,6 +1040,9 @@ impl Mate {
             Event::Stays(a, why) => {
                 let place = if why == ONLY { fare(a).to } else { h.node };
                 person("STAYS", a, kind(why), place, fare(a).need.into())
+            }
+            Event::Full(a) if h.all(Seat::Aboard).count() < SEATS => {
+                person("FULL", a, F_K1, h.order.serve, 0)
             }
             Event::Full(a) => person("FULL", a, 0, h.node, 0),
             Event::Asks(a) => person("ASKS", a, 0, fare(a).to, 0),
@@ -917,8 +1092,10 @@ impl Mate {
 
     /// The card of a berth you point at, if there is news of it.
     pub fn berth(&self, h: &Harbor, place: u8) -> Option<Speech> {
-        let args = [place.into(), 0, 0, 0, 0, 0, h.sails(place).into(), 0];
-        let f = if h.ships >> place & 1 != 0 { F_SHIP } else { 0 };
+        let hold = h.hold.into();
+        let args = [place.into(), 0, 0, hold, 0, 0, h.sails(place).into(), 0];
+        let waits = h.left == 0 && h.dest == place && h.now < h.hold;
+        let f = if h.ships >> place & 1 != 0 { F_SHIP } else { 0 } | if waits { F_WAIT } else { 0 };
         let s = self.speech(&["BERTH"], f, args, NOBODY, 0);
         (!s.lines.is_empty()).then_some(s)
     }

@@ -2,13 +2,15 @@
 
 use super::layout::offset;
 
-pub const WORDS: usize = 48;
+pub const WORDS: usize = 49;
+/// Words in a log from before anybody in open water remembered a trip.
+pub const PLAIN_WORDS: usize = 48;
 /// Words in a log from before the screen setting and the town windows.
 pub const OLD_WORDS: usize = 37;
 /// Windows lit for people nobody can name: old logs and open water.
 pub const EXTRA_MOST: u32 = 16;
 pub const COPY: usize = 0x100;
-const MARK: u32 = 0x4e46_4432;
+const MARK: u32 = 0x4e46_4433;
 
 /// Check word over the mark and the saved words.
 pub fn check(words: &[u32]) -> u32 {
@@ -60,9 +62,12 @@ impl Save {
         self.written(MARK, WORDS)
     }
 
-    /// The same log as the first version of the cartridge wrote it.
-    pub fn old_image(&self) -> Vec<u8> {
-        self.written(MARK - 1, OLD_WORDS)
+    /// The same log as earlier versions of the cartridge wrote it.
+    pub fn old_images(&self) -> [Vec<u8>; 2] {
+        [
+            self.written(MARK - 1, PLAIN_WORDS),
+            self.written(MARK - 2, OLD_WORDS),
+        ]
     }
 
     fn written(&self, mark: u32, count: usize) -> Vec<u8> {
@@ -86,7 +91,8 @@ impl Save {
                 .collect();
             let count = match words[0] {
                 MARK => WORDS,
-                m if m == MARK - 1 => OLD_WORDS,
+                m if m == MARK - 1 => PLAIN_WORDS,
+                m if m == MARK - 2 => OLD_WORDS,
                 _ => return None,
             };
             if check(&words[..=count]) != words[count + 1] {

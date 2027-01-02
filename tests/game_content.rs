@@ -464,7 +464,7 @@ fn saves_read_back_and_damage_is_noticed() {
     s.set("sv_turn", 9);
     let ram = s.image();
     assert_eq!(Save::read(&ram), Some(s.clone()));
-    for at in [0, 4, 77, 199] {
+    for at in [0, 4, 77, 203] {
         let mut bad = ram.clone();
         bad[COPY + at] ^= 1;
         assert_eq!(Save::read(&bad), None, "byte {at}");
@@ -472,9 +472,11 @@ fn saves_read_back_and_damage_is_noticed() {
     assert_eq!(Save::read(&[0xff; 0x8000]), None);
     // A log from the first version, which knew less.
     s.set("sv_carried", 30);
-    let old = Save::read(&s.old_image()).expect("an old log");
-    assert_eq!((old.get("sv_night"), old.get("sv_screen")), (5, 0));
-    assert_eq!(old.get("sv_extra"), 16);
+    s.set("sv_past", 0x1234);
+    let [second, first] = s.old_images().map(|o| Save::read(&o).expect("an old log"));
+    assert_eq!((first.get("sv_night"), first.get("sv_screen")), (5, 0));
+    assert_eq!(first.get("sv_extra"), 16);
+    assert_eq!((second.get("sv_screen"), second.get("sv_past")), (1, 0));
 }
 
 #[test]

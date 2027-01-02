@@ -45,7 +45,8 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("docked", 1),
     ("docking", 1),
     ("asks", 1),
-    ("said", 1),
+    ("turned", 1),
+    ("tardy", 1),
     ("full", 1),
     ("quiet", 1),
     ("seats", 10),
@@ -79,6 +80,8 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("think", 1),
     ("toast", 1),
     ("card", 1),
+    // The person the player has picked by name, or nobody.
+    ("pick", 1),
     ("shown", 1),
     ("scroll", 1),
     ("cam", 1),
@@ -124,6 +127,8 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("sv_flash", 1),
     ("sv_lit", 8),
     ("sv_extra", 1),
+    // How the last trip went for everybody in open water, two bits each.
+    ("sv_past", 1),
     ("damaged", 1),
     ("song", 1),
     // The town seen from the water.

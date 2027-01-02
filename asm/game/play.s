@@ -53,6 +53,7 @@ play_start:
     mov r0, #0
     gst r0, cursor
     gst r0, card
+    gst r0, pick
     gst r0, think
     gst r0, mode
     gst r0, heading
@@ -187,6 +188,7 @@ roam:
     mov r0, #0
     gst r0, toast
     gst r0, card
+    gst r0, pick
     mvn r0, #0
     gst r0, shown
     sfx tick
@@ -195,6 +197,7 @@ roam:
     gld r0, card
     add r0, r0, #1
     gst r0, card
+    gset pick, PAGED
     gset scroll, READING
     mov r0, #0
     gst r0, toast
@@ -250,7 +253,11 @@ fn under_way
     movne r0, #1
     bx lr
 
-@ When the radio is quiet, show what is known about the chosen berth.
+@ When the radio is quiet, show what is known about the chosen berth: how long
+@ she waits before she sails for it, then the people there, then the berth
+@ itself. g_pick is one more than the person the player picked from the list or
+@ turned to, or PAGED while that is being found out, or 0.
+.equ PAGED, 99
 cards:
     push {r4-r8, lr}
     gld r0, toast
@@ -262,18 +269,25 @@ cards:
     mvn r0, #0
     gst r0, shown
 1:  gld r0, cursor
+    bl awaited
+    mov r7, r0
+    bl card_of_pick
+    gld r0, cursor
     gld r1, card
     gld r2, ev_in
     orr r0, r0, r1, lsl #8
     orr r0, r0, r2, lsl #16
+    orr r0, r0, r7, lsl #31
     gld r1, shown
     cmp r0, r1
     beq 9f
     gst r0, shown
     mov r0, #0
     gst r0, face
-    mov r7, #0                  @ cards for this berth
     gld r8, card
+    subs r8, r8, r7
+    bmi 6f
+    mov r7, #0                  @ cards for this berth
 2:  each_request
 3:  bl card_fits
     cmp r0, #0
@@ -282,13 +296,22 @@ cards:
     beq 5f
     add r7, r7, #1
 4:  next_request 3b
-    cmp r7, #0                  @ past the last card: start over
+    cmp r8, r7                  @ the berth comes last. Past it, start over
     beq 6f
-    mov r8, #0
-    gst r8, card
+    mov r0, #0
+    gst r0, card
+    gld r0, cursor
+    bl awaited
+    cmp r0, #0
+    bne 6f
     mov r7, #0
+    mov r8, #0
     b 2b
-5:  ldrh r0, [r4, #10]
+5:  gld r0, pick
+    cmp r0, #0
+    addne r0, r6, #1
+    gst r0, pick
+    ldrh r0, [r4, #10]
     setarg 0, r0
     ldrh r0, [r4, #14]
     setarg 1, r0
@@ -316,6 +339,28 @@ cards:
     ldr r0, =M_NOTE
 7:  bl speak
 71: gset t_speed, 3
+9:  pop {r4-r8, lr}
+    bx lr
+
+@ Keep the card of the person picked on show while they belong to this berth.
+@ r7 = 1 if the first card says how long she waits.
+card_of_pick:
+    push {r4-r8, lr}
+    gld r8, pick
+    sub r8, r8, #1
+    cmp r8, #10
+    bhs 9f
+    each_request
+1:  bl card_fits
+    cmp r6, r8
+    beq 2f
+    cmp r0, #0
+    addne r7, r7, #1
+    next_request 1b
+    mov r0, #0
+2:  cmp r0, #0
+    gstne r7, card
+    gsteq r0, pick
 9:  pop {r4-r8, lr}
     bx lr
 
@@ -375,9 +420,17 @@ open_slip:
     bl ask_from_here
     gld r0, cursor
     gst r0, a_place
+    gld r1, pick                @ the person picked, if the voyage can serve them
+    subs r1, r1, #1
+    bmi 3f
+    gst r1, a_serve
+    bl crew_serves
+    cmp r0, #0
+    bne 4f
+3:  gld r0, a_place
     bl crew_serve_for
     gst r0, a_serve
-    bl habit
+4:  bl habit
     bl at_hand                  @ lying there, and nobody aboard can land
     cmp r0, #2
     bne 1f
@@ -888,6 +941,8 @@ people:
     ldr r0, [r2, r0, lsl #2]
     add r2, r11, #g_seats
     ldr r2, [r2, r0, lsl #2]
+    add r1, r0, #1
+    gst r1, pick
     gld r1, night
     add r1, r1, #0x500
     add r1, r1, r0, lsl #4

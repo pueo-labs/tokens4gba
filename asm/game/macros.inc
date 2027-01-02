@@ -80,6 +80,10 @@
 .equ NO_BRIDGE, 2
 .equ LULL, 8                    @ quiet minutes before the next one calls
 .equ MUSING, 2
+.equ PATIENCE, 90               @ the longest she will offer to wait
+.equ IN_TIME, 1                 @ how somebody's last trip went
+.equ TARDY, 2
+.equ LEFT, 3
 .equ ANCHOR, 10                 @ minutes it costs to stop and ask
 .equ LAST_CALL, 270             @ half past twelve
 

@@ -425,11 +425,13 @@ page_start:
     gld r0, damaged
     cmp r0, #0
     beq 1f
-    mov r0, #0
-    gst r0, damaged
+    mov r1, #0
+    gst r1, damaged
     gset page, 3
     gset row, 3
-    say DAMAGED
+    ldr r1, =M_DAMAGED - 1
+    add r0, r0, r1
+    bl speak
     b 9f
 1:  bl settle
 9:  pop {lr}
@@ -926,12 +928,37 @@ result_start:
     pop {r4, r5, lr}
     bx lr
 
+@ How tonight went for person r4, state r5, number r6, if they are somebody from
+@ open water. Whoever never called has nothing new to remember.
+remember_trip:
+    ldrb r0, [r4, #4]
+    movs r0, r0, lsr #1
+    bxeq lr
+    sub r0, r0, #1
+    mov r0, r0, lsl #1
+    ldr r1, [r5]
+    cmp r1, #0
+    bxeq lr
+    cmp r1, #LANDED
+    mov r1, #LEFT
+    gldeq r2, tardy
+    moveq r2, r2, lsr r6
+    andeq r2, r2, #1
+    addeq r1, r2, #IN_TIME      @ or TARDY, one more
+    gld r2, sv_past
+    mov r3, #3
+    bic r2, r2, r3, lsl r0
+    orr r2, r2, r1, lsl r0
+    gst r2, sv_past
+    bx lr
+
 @ Keep who got ashore tonight. Their windows light up while the card is read.
 remember_home:
     push {r4-r7, lr}
     mov r7, #0
     each_request
-1:  ldr r0, [r5]
+1:  bl remember_trip
+    ldr r0, [r5]
     cmp r0, #LANDED
     moveq r0, #1
     orreq r7, r7, r0, lsl r6
