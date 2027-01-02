@@ -47,6 +47,7 @@ fn draw_harbor
     strh r4, [r1, #0x1e]
 
     bl draw_sea
+    bl draw_board               @ before the glow, or the glow shows through it
     bl draw_light
     bl draw_fog
     mov r0, #1
@@ -60,7 +61,6 @@ fn draw_harbor
     cmpne r1, #MD_LIST
     moveq r0, #2
     bl panel_sprites
-    bl draw_board
     bl draw_marks
     bl draw_ferry
     bl draw_people
@@ -287,6 +287,28 @@ draw_board:
     ldr r2, =S_until
     ldr r3, =T_until
     bl sprite
+    gld r0, mode                @ lying still: say what runs the clock
+    cmp r0, #MD_ROAM
+    bne 11f
+    bl under_way
+    cmp r0, #0
+    gldeq r0, toast
+    cmpeq r0, #0
+    bne 11f
+    mov r0, #204                @ at the end of the card's first line
+    mov r1, #123
+    ldr r2, =S_holdr
+    ldr r3, =T_holdr
+    bl sprite
+11: mov r0, #0
+    mov r1, #0
+    bl plate
+    mov r0, #32
+    mov r1, #0
+    bl plate
+    mov r0, #40
+    mov r1, #0
+    bl plate
 
     add r5, r11, #g_seats       @ who is aboard, by reason
     gld r6, night
@@ -312,7 +334,7 @@ draw_board:
     bl night_now
     add r1, r0, r0, lsl #1
     mov r1, r1, lsr #4          @ thirty pixels for the whole range
-    rsb r5, r1, #29
+    rsb r5, r1, #27
     mov r1, #TABLE * 3
     bl night_now
     ldr r3, =T_arrow
@@ -324,18 +346,37 @@ draw_board:
     mov r0, #216
     ldr r2, =S_arrow
     bl sprite
-    mov r0, #208
-    mov r1, #33
+    mov r0, #195
+    mov r1, #8
     ldr r2, =S_tide
     ldr r3, =T_tide
     bl sprite
     mov r0, #222
-    mov r1, #2
+    mov r1, #0
     ldr r2, =S_gauge
     ldr r3, =T_gauge
     bl sprite
+    mov r0, #194
+    mov r1, #0
+    bl plate
+    mov r0, #208
+    mov r1, #0
+    bl plate
+    mov r0, #194
+    mov r1, #16
+    bl plate
+    mov r0, #208
+    mov r1, #16
+    bl plate
     pop {r4-r8, lr}
     bx lr
+
+@ A dark ground at r0, r1. It goes behind what was drawn before it, and covers
+@ whatever the harbor puts there.
+plate:
+    ldr r2, =S_plate
+    ldr r3, =T_plate
+    b sprite
 
 two_digits:
     push {lr}
@@ -919,7 +960,8 @@ draw_scenery:
     add r5, r5, #1
     b 4b
 
-5:  bl draw_flood
+5:  bl draw_tower
+    bl draw_flood
     gld r0, song                @ a horn far out, while there is fog
     cmp r0, #FOGGY
     ldreq r0, [r11, #g_frame]
@@ -1024,6 +1066,28 @@ lightning:
     b 9f
 3:  gset strike, 300
 9:  pop {r4, lr}
+    bx lr
+
+@ On the bright screen the lighthouse stands in front of the fog, or its pale
+@ walls would be lost in it.
+draw_tower:
+    push {lr}
+    gld r0, sv_screen
+    cmp r0, #2
+    bne 9f
+    mov r1, #TABLE
+    bl night_now
+    cmp r0, #224
+    bhs 9f
+    bl lamp_lit
+    cmp r0, #0
+    ldr r3, =T_tower | 0x400
+    addeq r3, r3, #8
+    mov r0, #208
+    rsb r1, r4, #85
+    ldr r2, =S_tower
+    bl sprite
+9:  pop {lr}
     bx lr
 
 @ On a spring tide the sea stands over the planks. Only the lamp is above it.

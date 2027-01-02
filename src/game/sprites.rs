@@ -362,6 +362,44 @@ fn gauge() -> Canvas {
     c
 }
 
+/// A quiet dark ground for the clock and the tide board.
+fn plate() -> Canvas {
+    let mut c = Canvas::new(32, 16);
+    c.rect(0, 0, 32, 16, INK);
+    c
+}
+
+/// The lighthouse again, to stand in front of the fog on the bright screen.
+fn tower(lit: bool) -> Canvas {
+    let mut c = Canvas::new(16, 32);
+    for y in 11..32 {
+        let half = 3.0 + (y - 11) as f32 / 12.0;
+        for x in (8.0 - half) as i32..=(8.0 + half) as i32 {
+            let red = (y - 11) / 6 % 2 == 1;
+            let shade = x > 9;
+            c.set(
+                x,
+                y,
+                hex(match (red, shade) {
+                    (true, false) => 0xc8404c,
+                    (true, true) => 0x8a2c40,
+                    (false, false) => 0xf4ecd8,
+                    (false, true) => 0xd0c4b4,
+                }),
+            );
+        }
+    }
+    c.rect(4, 10, 9, 1, hex(0xf4ecd8));
+    c.rect(5, 4, 7, 6, hex(if lit { 0xffd27a } else { 0x2c3a6a }));
+    for x in [7, 10] {
+        c.rect(x, 4, 1, 6, hex(0x5f5a78));
+    }
+    c.rect(4, 3, 9, 1, hex(0x5f5a78));
+    c.rect(6, 1, 5, 2, hex(0xc8404c));
+    c.outline(INK);
+    c
+}
+
 fn arrow(up: bool) -> Canvas {
     let mut c = Canvas::new(8, 8);
     for i in 0..4 {
@@ -849,6 +887,9 @@ pub fn pictures() -> Vec<(&'static str, u16, Vec<Canvas>)> {
         ("button", 1, vec![button()]),
         ("digit", 1, many(11, &|i| digit(b"0123456789:"[i] as char))),
         ("until", 1, vec![word("to 1:00")]),
+        ("holdr", 1, vec![word("hold R")]),
+        ("plate", 1, vec![plate()]),
+        ("tower", 0, vec![tower(true), tower(false)]),
         ("mate", 2, many(5, &mate)),
         ("face", 2, many(people::LOOKS, &people::portrait)),
         (
