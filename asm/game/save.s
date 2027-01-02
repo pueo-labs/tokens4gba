@@ -21,7 +21,8 @@ save_sum:
     bx lr
 
 @ Read copy r0 into save_buf. Returns r0 = 1 if whole, 0 if not, 2 if never
-@ used, and r1 = its words.
+@ used, and r1 = its words. Only memory that is all ones or all zeros was never
+@ used. A copy that has lost its mark is a damaged one.
 save_read:
     push {r4, lr}
     mov r1, #SRAM
@@ -36,8 +37,7 @@ save_read:
     cmp r1, r2
     subne r2, r2, #1            @ "NFD1"
     cmpne r1, r2
-    movne r0, #2
-    bne 1f
+    bne 3f
     tst r2, #1
     movne r4, #OLD_WORDS
     add r2, r4, #1
@@ -50,6 +50,19 @@ save_read:
 1:  mov r1, r4
     pop {r4, lr}
     bx lr
+3:  cmp r1, #0
+    cmnne r1, #1
+    movne r0, #0
+    bne 1b
+    mov r2, #SAVE_WORDS + 2
+4:  ldr r3, [r0], #4
+    cmp r3, r1
+    movne r0, #0
+    bne 1b
+    subs r2, r2, #1
+    bne 4b
+    mov r0, #2
+    b 1b
 
 fn save_load
     push {r4-r8, lr}
