@@ -1052,6 +1052,43 @@ fn ede_first_is_late_for_dr_amsel_and_loses_nobody() {
     assert_eq!(land_most(&h, 300).0, 7);
 }
 
+/// Asking for a berth that is shut already, with leave to turn, earns what the
+/// other berth earns by itself. Leave for a trouble that comes later is worth
+/// full points.
+#[test]
+fn pretending_earns_nothing() {
+    let sail = |night: &Night, at: u16, place, serve, unless| {
+        let mut h = Harbor::new(night);
+        while h.now < at {
+            h.tick();
+        }
+        let plan = h.send(Order {
+            place,
+            serve,
+            unless,
+        });
+        while h.dest != NOWHERE {
+            h.tick();
+        }
+        (plan.verdict, h.node, h.points)
+    };
+    let two = &campaign()[1].night;
+    assert_eq!(
+        sail(two, 0, MARSH, 0, TIDE),
+        (DIVERT, FORT, 2),
+        "the long way"
+    );
+    assert_eq!(sail(two, 0, FORT, 0, CLEAR), (GO, FORT, 2), "and the short");
+
+    // The same berth, shut on the way.
+    let mut night = two.clone();
+    night.tide = [80; TABLE];
+    night.taken[10..].fill(1 << MARSH);
+    assert_eq!(sail(&night, 0, MARSH, 0, TAKEN).2, 3);
+    night.taken.fill(1 << MARSH);
+    assert_eq!(sail(&night, 0, MARSH, 0, TAKEN).2, 2);
+}
+
 /// What the briefings say about a night is so.
 #[test]
 fn the_briefings_tell_the_truth() {
