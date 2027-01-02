@@ -182,8 +182,10 @@ fn save_clear
 @ The watch in progress, so that it can be left and gone on with. It is written
 @ whenever she sets off and when the player leaves for the title: the name of
 @ this build, a check word, the state of the harbor and the words of the box on
-@ show. The name goes in last, so half of a watch is never read. A different
+@ show. The name goes in last, and until then there is UNFINISHED in its place,
+@ so half of a watch is never read and never taken for none at all. A different
 @ build does not know the name.
+.equ UNFINISHED, 1
 .equ KEEP_AT, SRAM + 0x400
 .equ KEEP_BYTES, g_t_ptr - g_night_no
 .equ KEEP_SIZE, KEEP_BYTES + WORDS
@@ -197,6 +199,9 @@ keep_sum:
 fn keep_store
     push {lr}
     bl keep_clear
+    ldr r1, =KEEP_AT + 4
+    mov r0, #UNFINISHED
+    strb r0, [r1]
     ldr r0, =keep_buf + 8
     add r1, r11, #g_night_no
     ldr r2, =KEEP_BYTES
@@ -219,7 +224,9 @@ fn keep_store
     pop {lr}
     bx lr
 
-@ Read it into keep_buf. g_kept is 1 if there is one to go on with.
+@ Read it into keep_buf. g_kept is 1 if there is one to go on with, and 2 if
+@ there was one and it cannot be read. Without a name, or in memory that was
+@ never used, there was none.
 fn keep_read
     push {lr}
     ldr r0, =keep_buf
@@ -230,6 +237,11 @@ fn keep_read
     gst r0, kept
     ldr r1, =keep_buf
     ldr r1, [r1, #4]
+    cmp r1, #0
+    cmnne r1, #1
+    beq 9f
+    mov r0, #2
+    gst r0, kept
     ldr r2, =BUILD_ID
     cmp r1, r2
     bne 9f

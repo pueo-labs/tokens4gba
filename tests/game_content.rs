@@ -206,6 +206,8 @@ fn every_line_fits_the_panel_at_its_widest() {
         "CREDIT1",
         "CREDIT2",
         "DAMAGED",
+        "DAMAGED1",
+        "DAMAGED2",
         "OVER",
         "OPEN_SHUT",
         "OPEN_MENU",

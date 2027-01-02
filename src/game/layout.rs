@@ -140,7 +140,8 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("sv_pace", 1),
     // Watches without a star in a row: the night's number times 16, and how many.
     ("sv_tries", 1),
-    // A watch in progress was found in the save.
+    // A watch in progress was found in the save: 1 if it can be gone on with, 2 if
+    // it could not be read.
     ("kept", 1),
     ("damaged", 1),
     ("song", 1),

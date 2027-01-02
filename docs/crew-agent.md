@@ -44,8 +44,10 @@ where they came aboard. When the person you named stays aboard, or somebody
 cannot come aboard, she says who and why, once.
 
 The ferry carries two. Whoever you sent her to fetch is seated first, and she
-keeps a seat for them on the way. If that leaves others on the quay, she says so
-before you agree.
+keeps a seat for them on the way. After that it is first come. If a voyage leaves
+somebody on the quay, whether she goes to fetch or to land, she says whom before you
+agree. That has to fit the panel, so it comes before smaller news: what else would
+do, and, for somebody late, why she waits.
 
 ## The interface
 
@@ -158,7 +160,7 @@ by minute, not from the routine that made the plan.
   whoever she said would find no seat does not. Advice to wait has to name the
   best minute, and "nowhere else" has to be so. Watches come in pairs that share
   a log, and what people remember, and what is said of them as they land, has to be
-  what happened. `FERRY_PLAYS` sets the number of watches. Eleven false lines and
+  what happened. `FERRY_PLAYS` sets the number of watches. Twelve false lines and
   choices and four false memories are planted, and each has to be caught.
 - `tests/game_rules.rs` runs the ARM routines on a processor model. It compares
   random orders, single minutes from any state, and whole nights, in state and

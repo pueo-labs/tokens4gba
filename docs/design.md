@@ -13,6 +13,8 @@ for whom and unless, and the mate does the rest.
   ferry lies still unless you hold R.
 - The mate never says what is not so. See [her lines](crew-agent.md#her-lines).
 - Losing is mild. You go again, and after a second try you may simply go on.
+- Carrying on leaves no gap. If the keeper never got out to the light, she says who
+  rowed him there before the next night, or at the end.
 - What you do lands on somebody. Everybody on the rota has words of their own for
   in time, second best, late and left behind, and two of them come back to it.
 - Nobody is lost before they call. See [fair nights](#fair-nights).
@@ -21,13 +23,14 @@ for whom and unless, and the mate does the rest.
 
 Eight nights, each adding one thing: the radio, the tide, the fog, other ships,
 the dark lighthouse, the spring tide, two doctors, then all of it. Three stars a
-night, counted from points, and the card names who was left behind. An ending
+night, counted from points, and the card names who was left behind, in Open Water
+too. An ending
 whose dawn is as bright as your stars, and which counts who got there. Then Open
 Water, 24 more shifts with no script and a best card to beat, and people who
 remember you.
 
 A new player is asked once what they came for. By the card, nobody can wait. At
-the kind pace everybody gives half an hour more, and a lost night never bars the
+the kind pace everybody gives up to half an hour more, never past one, and a lost night never bars the
 next one. Both are in the menu, both count the same stars, and neither is called
 easy. At any pace the second lost try of a night offers to carry on, without a
 star.
@@ -82,6 +85,9 @@ same gap between care and habit as the rota.
 
 Warm means people: windows, lamps, names. Cold means the sea. Art is drawn by
 the Rust build at native size, on the pixel grid, in 15 colors a tile.
+
+Wren is plain, worried or smiling, and each word about a landing names the one it is said with.
+She does not grin over somebody late or left behind.
 
 The type is one original proportional face, nine dots high. Three lines at most.
 Every message is checked at its widest against the panel.
@@ -154,8 +160,8 @@ was checked by measurement.
 
 Leaving for the title keeps the watch as it stands, and so does the power going
 off once an order is given. The title then offers to go back to it, until another
-watch begins. The copy has a check word and the name of the build, and a torn or
-foreign one is not offered.
+watch begins. The copy has a check word and the name of the build. A torn or
+foreign one is not offered, and the player is told once that it could not be read.
 
 A also steps past a message. Pad, A, B and R are all it takes. L is a comfort.
 Night 1 teaches them, and "hold R" stands on the card while the clock waits.

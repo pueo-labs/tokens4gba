@@ -57,7 +57,7 @@ leaves the logo area blank, so a console may not accept it as it is. See [runnin
 5. SELECT lists everybody, and left or right from there is her log. START pauses, and leaving keeps the watch as it is.
 
 A new player is asked whether they came for the puzzle or for the people. The kind
-pace gives everybody half an hour more and never bars the next night. It is in the
+pace gives everybody up to half an hour more, never past one, and never bars the next night. It is in the
 menu and can be changed there.
 
 ### What is measured, and what is not

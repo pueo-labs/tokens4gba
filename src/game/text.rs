@@ -155,6 +155,10 @@ pub const LINES: &[(&str, &str)] = &[
         "DAMAGED1",
         "One copy of the log could not be read, so this is the other. It may be a watch behind.",
     ),
+    (
+        "DAMAGED2",
+        "The watch you left could not be read. That night will have to start from eight o'clock. I am sorry.",
+    ),
     ("NIGHT", "Night \x19. \x01\x1c\x02"),
     ("SHIFT", "\x01Open Water\x02, shift \x19."),
     // The card at the end of a night. Names first, so that nobody is forgotten.

@@ -424,15 +424,29 @@ page_start:
     cmp r0, r1
     movhi r0, r1
     gst r0, night_no
-    gld r0, damaged
+    bl bad_news
+    pop {lr}
+    bx lr
+
+@ What could not be read from the save, each told once: first the watch that was
+@ put away, then the log. Then on to the menu.
+bad_news:
+    push {lr}
+    gld r0, kept
+    cmp r0, #2
+    bne 2f
+    bl keep_clear
+    ldr r0, =M_DAMAGED2
+    b 3f
+2:  gld r0, damaged
     cmp r0, #0
     beq 1f
     mov r1, #0
     gst r1, damaged
-    gset page, 3
-    gset row, 3
     ldr r1, =M_DAMAGED - 1
     add r0, r0, r1
+3:  gset page, 3
+    gset row, 3
     bl speak
     b 9f
 1:  bl settle
@@ -464,13 +478,18 @@ settle:
     gset t_speed, 255
     b 9f
 2:  gset page, 1
+    gld r0, sv_done             @ the rota is done, so the next shift is next
+    gld r1, kept
+    cmp r1, #0
+    movne r0, #0
+    gst r0, row
     bl title_menu
 9:  pop {lr}
     bx lr
 
 page_damaged:
     tst r4, #KEY_A | KEY_START
-    bne settle
+    bne bad_news
     bx lr
 
 @ The picture changes as you move, so you choose with your eyes.
