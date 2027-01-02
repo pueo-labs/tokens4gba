@@ -862,7 +862,7 @@ tell_lands:
 
 @ What Wren has to say about how it went for person r0. r3 = how it went.
 @ Returns r0 = message, or 0 for nobody in particular, and r1 = 1 if it stands
-@ alone.
+@ alone, and sets her face to go with it.
 fn echo_of
     gld r1, night
     add r1, r1, r0
@@ -877,6 +877,11 @@ fn echo_of
     ldr r2, =M_ECHO - 1
     add r2, r2, r3
     add r0, r2, r0, lsl #2
+    ldr r2, =M_ECHO
+    sub r2, r0, r2
+    ldr r3, =d_faces
+    ldrb r2, [r3, r2]
+    gst r2, face
     bx lr
 
 @ Passenger r6 starts to walk. r0 = 1 to board, 2 to go home.

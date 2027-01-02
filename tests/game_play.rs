@@ -7,7 +7,7 @@
 mod support;
 
 use ferry::emu::{self, Core, Picture};
-use ferry::game::echo::ECHOES;
+use ferry::game::echo::{ECHOES, faces};
 use ferry::game::layout::{MODES, SCENES, index, offset};
 use ferry::game::nights::{Act, Shift, campaign as nights, open_water, replay, solve};
 use ferry::game::robot::{Player, campaign, field, tap};
@@ -672,6 +672,7 @@ fn every_claim_on_the_radio_is_true(t: &Table) {
     all.extend(open_water().into_iter().take(1));
     let mut lines = 0;
     let mut endings = [0; 4];
+    let mut looks = BTreeSet::new();
     for (n, s) in all.iter().enumerate() {
         for round in 0..3 {
             // In open water, each round brings other memories.
@@ -685,7 +686,7 @@ fn every_claim_on_the_radio_is_true(t: &Table) {
             let mut save = Save::at_night(n.min(8) as u32);
             save.set("sv_open", n.saturating_sub(8) as u32);
             save.set_past(past);
-            let heard = RefCell::new(Vec::<(u32, String)>::new());
+            let heard = RefCell::new(Vec::<(u32, String, u32)>::new());
             // A question is there all at once, so look for a new end as well.
             let (mut done, mut end) = (true, 0);
             let mut core = t.menu(Some(&save.image()));
@@ -706,7 +707,7 @@ fn every_claim_on_the_radio_is_true(t: &Table) {
                         && (!done || end != field(c, "t_ptr"))
                         && (told || here == scene("RESULT"))
                     {
-                        heard.borrow_mut().push((here, panel(c)));
+                        heard.borrow_mut().push((here, panel(c), field(c, "face")));
                     }
                     (done, end) = (now, field(c, "t_ptr"));
                 }),
@@ -732,6 +733,15 @@ fn every_claim_on_the_radio_is_true(t: &Table) {
             }
             drop(p);
             let heard = heard.into_inner();
+            // She looks the way she sounds.
+            for (_, words, face) in &heard {
+                let mut all = ECHOES.iter().flat_map(|e| e.words).zip(faces());
+                let told = all.find(|(w, _)| !w.is_empty() && words.ends_with(w));
+                if let Some((_, want)) = told {
+                    assert_eq!(*face, u32::from(want), "{words}");
+                    looks.insert(want);
+                }
+            }
             let split = heard
                 .iter()
                 .position(|h| h.0 == scene("RESULT"))
@@ -797,6 +807,7 @@ fn every_claim_on_the_radio_is_true(t: &Table) {
             endings[stars] += 1;
         }
     }
+    assert_eq!(looks.len(), 3, "{looks:?}");
     println!("  {lines} speeches heard, stars {endings:?}");
     assert!(lines > 200 && endings[0] > 5, "{lines} {endings:?}");
 }

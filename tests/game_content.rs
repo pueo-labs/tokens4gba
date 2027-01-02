@@ -4,7 +4,7 @@
 mod support;
 
 use ferry::game::build::{HEADER, Header, supply_logo, write_header};
-use ferry::game::echo::{ECHOES, KNOWN};
+use ferry::game::echo::{ECHOES, KNOWN, SMILE, WORRY, faces, find};
 use ferry::game::font;
 use ferry::game::nights::{EBBING, MAKING, Shift, campaign, open_water, rule, streams};
 use ferry::game::rules::*;
@@ -590,4 +590,33 @@ fn everybody_on_the_rota_has_their_own_words() {
     used.sort_unstable();
     used.dedup();
     assert_eq!(used.len(), ECHOES.len(), "words for nobody");
+}
+
+/// She never grins over somebody late or left, and never frets over somebody who
+/// is where they asked to be. There is a face for each word, and no other.
+#[test]
+fn her_face_goes_with_her_words() {
+    assert_eq!(faces().count(), ECHOES.len() * 4);
+    for (e, face) in ECHOES.iter().zip(faces().collect::<Vec<_>>().chunks(4)) {
+        let at = format!("{} on night {}", e.name, e.night);
+        for (way, mark) in e.faces.bytes().enumerate() {
+            let none = e.words[way].is_empty();
+            assert!(
+                if none {
+                    mark == b'-'
+                } else {
+                    b"spw".contains(&mark)
+                },
+                "{at}"
+            );
+        }
+        assert_eq!(e.faces.len(), 4, "{at}");
+        assert!(
+            face[0] != WORRY && face[2] != SMILE && face[3] != SMILE,
+            "{at}"
+        );
+    }
+    let finch = find(5, "Mr Finch", 0).expect("Mr Finch");
+    let near = faces().nth(usize::from(finch) * 4 + 1);
+    assert_eq!(near, Some(WORRY), "no jokes at all");
 }

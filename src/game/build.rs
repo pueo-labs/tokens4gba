@@ -556,6 +556,7 @@ fn assets() -> Result<Pack, String> {
         let id = book.add(line);
         p.def(&format!("M_{name}"), id.into());
     }
+    p.blob("faces", echo::faces().collect());
     p.def("M_KNOW", book.at.len() as u32);
     p.def("M_ECHO", (book.at.len() + echo::KNOWN.len() * 4) as u32);
     for words in echo::words() {

@@ -922,8 +922,11 @@ brief_step:
     ldreq r0, =M_FATE_BRANDT - 1
     moveq r2, r2, lsr #4
     add r0, r0, r2
+    ldr r3, =fate_faces - M_FATE_LUND
+    ldrb r3, [r3, r0]
+    gst r3, face
     add r1, r1, #1
-    b 12f
+    b 13f
 11: sub r1, r1, #2
 1:  gld r2, night
     ldr r3, =1448
@@ -935,8 +938,8 @@ brief_step:
     add r0, r0, r1
     gld r1, page
     add r1, r1, #1
-12: gst r1, page
-    gset face, 1
+12: gset face, 1
+13: gst r1, page
     bl speak
     sfx tick
     b 9f
@@ -945,6 +948,9 @@ brief_step:
     bl go_scene
 9:  pop {r4, lr}
     bx lr
+
+fate_faces:                     @ for the eight lines from M_FATE_LUND on
+    .byte 5, 5, 5, 4, 5, 1, 4, 4
 
 @ Returns r0 = 1 when A or B was pressed on a finished message. Pressed
 @ early, it finishes the message instead.
@@ -1247,6 +1253,7 @@ card_text:
 
 @ What Wren says after a card with no star. She knows if the light is back.
 say_again:
+    gset face, 1
     gld r0, night
     gld r1, relit
     cmp r1, #0
@@ -1292,7 +1299,6 @@ one_left:
     cmp r0, #0
     beq 1b
     gst r6, page
-    gset face, 1
     bl speak
     gld r0, card
     add r0, r0, #1
