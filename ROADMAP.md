@@ -18,12 +18,13 @@ A language model on this console already exists elsewhere. One that changes what
 
 | Image | What the checks prove | What they do not |
 | --- | --- | --- |
+| `nightferry.gba` | One whole game, title to ending and 24 open shifts, at full frame rate with sound and saves in an mGBA core. The rules match a second copy in Rust, and no spoken line was false in 1,000,000 simulated watches | Anything on a console, or how the music sounds. There is no model |
 | `ferry.gba` | Every reachable input sequence of the authored dispatch, in an ARM instruction replay, with sampled pixels | Boot in an emulator, frame timing, sound |
 | `vignette.gba` | Eight water cels, cancel within one replayed frame, a stand-in reply counter | Same, and there is no model |
 | `survey.gba` | Eight baked views, one clue, a journal choice that survives reopening | Same, and no evidence yet that turning the camera helps a player |
 | `lowwater.gba` | Four story histories, a checksummed save, model-on and model-off reach the same state | Same. Its look-back scorer uses 18 weights set in the source, with no training run behind them |
 
-No image writes `WAITCNT`, uses an interrupt or plays Direct Sound. On 2027-01-01 all four drew a first screen in a local mGBA core, with no input and no timing. None has a controller replay or a timing receipt from a full emulator, and none has run on a console. There is no packed checkpoint, no integer reference and no token.
+None of the four prototypes writes `WAITCNT`, uses an interrupt or plays Direct Sound. On 2027-01-01 all four drew a first screen in a local mGBA core, with no input and no timing. None has a controller replay or a timing receipt from a full emulator, and none has run on a console. There is no packed checkpoint, no integer reference and no token.
 
 ## Milestones
 
@@ -80,6 +81,8 @@ A cartridge that stands alone: type or compose a prompt on the pad, watch progre
 **Training needed:** none.
 
 ### 5. Night Ferry Dispatch
+
+**Status 2027-01-02:** the game is whole and plays from boot to an ending with rules alone. Still open: people playing it, a console, a composed-order comparison against an n-gram control, and any model.
 
 The flagship. The player composes destination, reason and exception. A dispatcher written in rules picks from a small set of typed proposals, and a model may take that seat later. The game's own rules decide what is legal and move the boat.
 

@@ -23,3 +23,6 @@ arm-none-eabi-ld -Ttext=0x08000000 -o target/lowwater.elf target/lowwater.o
 arm-none-eabi-objcopy -O binary target/lowwater.elf target/lowwater.gba
 wc -c target/lowwater.gba
 sha256sum target/lowwater.gba
+
+# The game itself: target/nightferry.gba
+cargo run --frozen --quiet -- build

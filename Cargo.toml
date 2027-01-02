@@ -9,6 +9,16 @@ license = "Apache-2.0"
 [dev-dependencies]
 armv4t_emu = "0.1.3"
 
+# This one prints its own results, so that a missing emulator core is reported
+# as skipped and never as a pass.
+[[test]]
+name = "game_play"
+harness = false
+
+# The cartridge build draws every picture and solves every night.
+[profile.dev]
+opt-level = 2
+
 # The controller sweep executes the actual ARM paint loop for each draw.
 [profile.test]
 opt-level = 2

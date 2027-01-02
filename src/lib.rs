@@ -1,6 +1,8 @@
 //! Authored Night Ferry reference and static GBA ROM inspector.
 //! The handheld never calls this code.
 
+pub mod emu;
+pub mod game;
 pub mod lowwater;
 pub mod rom;
 pub mod survey;
