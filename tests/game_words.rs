@@ -11,6 +11,7 @@ mod support;
 use ferry::game::nights::{campaign, open_water};
 use ferry::game::rules::*;
 use ferry::game::says::*;
+use ferry::game::text::LINES;
 use std::collections::BTreeMap;
 use support::{Dice, wild_night};
 
@@ -68,6 +69,10 @@ struct Play<'a> {
     heard: Heard,
     promise: Option<Promise>,
     title: &'a str,
+    /// How it went for each known person, out of what was heard.
+    went: BTreeMap<u8, &'static str>,
+    called: u16,
+    landed: BTreeMap<u8, &'static str>,
 }
 
 const WARNINGS: [&str; 6] = [
@@ -105,6 +110,17 @@ impl Play<'_> {
         for l in &s.lines {
             *self.heard.by_name.entry(l.name).or_default() += 1;
             self.heard.hints += u64::from(l.name.starts_with("HINT"));
+        }
+        for l in s.lines.iter().filter(|l| l.name == "KNOWS") {
+            // She remembers what was written down the watch before.
+            let known = self.h.night.requests[s.who as usize].known;
+            let told = LINES[s.args[2] as usize].0;
+            let want = self.went.get(&known).copied().unwrap_or("nothing");
+            let three = ["in time", "late", "left behind"];
+            let n: usize = told[4..].parse().unwrap_or(0);
+            if three[n % 3] != want || n / 3 != usize::from(known) {
+                self.wrong(format!("{} remembered wrong", l.name));
+            }
         }
         for l in s.lies(&self.h, &self.mate) {
             self.wrong(format!("{} is false", l.name));
@@ -210,7 +226,10 @@ impl Play<'_> {
                         self.wrong("a question nobody waits on".into());
                     }
                 }
+                Event::Calls(i) => self.called |= 1 << i,
                 Event::Lands(i, points) => {
+                    let how = if points == 1 { "late" } else { "in time" };
+                    self.landed.insert(i, how);
                     let r = &self.h.night.requests[i as usize];
                     let bound = r.to == self.h.node || self.h.order.serve == i;
                     // Somebody got off whom she was not counting on.
@@ -283,14 +302,21 @@ impl Play<'_> {
     }
 }
 
+/// What is known of people when a watch begins, as the log has it and as it was.
+type Past = (u32, BTreeMap<u8, &'static str>);
+
 /// One watch, by somebody between careful and careless.
-fn play(night: &Night, title: &str, d: &mut Dice, book: &[Line]) -> Heard {
+fn play(night: &Night, title: &str, d: &mut Dice, book: &[Line], past: &mut Past) -> Heard {
     let mut p = Play {
         h: Harbor::new(night),
         mate: Mate {
             book: book.to_vec(),
+            past: past.0,
             ..Mate::default()
         },
+        went: past.1.clone(),
+        called: 0,
+        landed: BTreeMap::new(),
         heard: Heard {
             plays: 1,
             ..Heard::default()
@@ -375,6 +401,14 @@ fn play(night: &Night, title: &str, d: &mut Dice, book: &[Line]) -> Heard {
             break;
         }
     }
+    past.0 = remember(past.0, &p.h);
+    for (i, r) in night.requests.iter().enumerate() {
+        let (i, called) = (i as u8, p.called >> i & 1 != 0);
+        if called {
+            let how = p.landed.get(&i).copied().unwrap_or("left behind");
+            past.1.insert(r.known, how);
+        }
+    }
     p.heard
 }
 
@@ -397,18 +431,22 @@ fn search(plays: u32, seed: u32, book: &[Line]) -> Heard {
             .map(|hand| {
                 scope.spawn(move || {
                     let mut heard = Heard::default();
-                    for i in 0..plays / hands {
+                    for i in 0..plays / hands / 2 {
                         let mut d =
                             Dice(seed.wrapping_add((i * hands + hand).wrapping_mul(7919)) | 1);
                         for _ in 0..4 {
                             d.roll(2);
                         }
-                        if i % 2 == 0 {
-                            let (title, night) = &nights[d.roll(nights.len() as u32) as usize];
-                            heard.add(play(night, title, &mut d, book));
-                        } else {
-                            let night = wild_night(&mut d);
-                            heard.add(play(&night, "a wild night", &mut d, book));
+                        // Two watches in a row, with one log.
+                        let mut past = Past::default();
+                        for _ in 0..2 {
+                            heard.add(if i % 2 == 0 {
+                                let (title, night) = &nights[d.roll(nights.len() as u32) as usize];
+                                play(night, title, &mut d, book, &mut past)
+                            } else {
+                                let night = wild_night(&mut d);
+                                play(&night, "a wild night", &mut d, book, &mut past)
+                            });
                         }
                     }
                     heard
