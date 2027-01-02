@@ -409,10 +409,12 @@ left_behind:
     beq 4f
     subs r8, r8, #1
     bpl 4f
+    cmn r8, #1
+    orrne r9, r9, #F_K2         @ and not the only one
+    bne 9f
     orr r9, r9, #F_K1
     ldrh r0, [r4, #10]
     setarg 1, r0
-    b 9f
 4:  next_request 3b
 9:  pop {r4-r6, r8, lr}
     bx lr

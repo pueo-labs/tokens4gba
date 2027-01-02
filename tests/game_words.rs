@@ -162,7 +162,7 @@ impl Play<'_> {
             } else {
                 NOBODY
             },
-            left: if Self::has(&told, &["NO_SEAT_THEN"]) {
+            left: if Self::has(&told, &["NO_SEAT_THEN", "NO_SEAT_REST"]) {
                 told.args[1] as u8
             } else {
                 NOBODY
