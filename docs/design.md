@@ -84,7 +84,8 @@ cues and one of weather. Two quiet voices of the console's own sit beside them,
 a glint of the keys on the left and a late echo of the tune on the right. They
 are decoration, so one speaker loses nothing. Every instrument is computed by the
 build, and the bass is doubled an octave up for a small speaker. Five songs, from
-a slow waltz at the title to morning. A horn sounds in fog and the ferry answers
+a slow waltz at the title, a little over a minute before it comes round, to
+morning. A horn sounds in fog and the ferry answers
 an order with her whistle. Cues are short and each means one
 thing: a call, a landing, a turn, a refusal. Nobody has listened to it yet. It
 was checked by measurement.
@@ -108,9 +109,9 @@ Night 1 teaches them, and "hold R" stands on the card while the clock waits.
 
 | Part | Used | Limit |
 | --- | --- | --- |
-| ROM | 815 KB | 32 MB |
-| Fast memory, code and data | 16 KB | 31 KB before the stacks |
-| Work memory | 9.9 KB | 256 KB |
+| ROM | 830 KB | 32 MB |
+| Fast memory, code and data | 17 KB | 31 KB before the stacks |
+| Work memory | 10.4 KB | 256 KB |
 | Busy lines in a frame, usual play | about 60 | 228 |
 | Busy lines, worst seen, scene load | 173 | 228 |
 | Missed frames in the test runs | 0 | 0 |
