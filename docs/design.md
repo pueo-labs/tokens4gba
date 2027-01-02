@@ -2,14 +2,16 @@
 
 Night Ferry Dispatch is a game for one person, late, on a small screen. You are
 the voice on the radio in Saltmere Harbor, 1931. You never steer. You say where,
-why and unless, and the mate does the rest.
+for whom and unless, and the mate does the rest.
 
 ## Principles
 
 - The harbor explains itself. Water, mud, fog, lamps and ships show the rules.
   Numbers come second.
 - Every no has a reason and, where there is one, a way round.
-- Nothing moves without your yes. Time waits while you choose.
+- Nothing moves without your yes. Time waits while you choose, and while the
+  ferry lies still unless you hold R.
+- The mate never says what is not so. See [her lines](crew-agent.md#her-lines).
 - Losing is mild. A bad night is a card torn up, and you go again.
 
 ## Shape
@@ -93,14 +95,14 @@ was checked by measurement.
 | --- | --- | --- |
 | Pad | move between berths | change a line |
 | A | write an order | ask, then say yes |
-| B | forget the order | back, or no |
+| B | ask to call the voyage off | back, or no |
 | L | next card at this berth | |
-| R | let the hours run while held | |
-| SELECT | everybody, and the mate's log | |
-| START | pause | |
+| R | let time run, and run faster | |
+| SELECT | everybody, and the mate's log | the same, and back |
+| START | pause | the same, and back |
 
-A also steps past a message. Everything works with the pad, A and B. R and L are
-comforts, and Night 1 teaches them.
+A also steps past a message. Pad, A, B and R are all it takes. L is a comfort.
+Night 1 teaches them, and "hold R" stands on the card while the clock waits.
 
 ## Budget
 
