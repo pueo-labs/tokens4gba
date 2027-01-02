@@ -2,7 +2,67 @@
 
 Assembly language model and agent experiments for Game Boy Advance, with a Rust host toolkit.
 
-**Status: authored ARM prototype.** The Night Ferry map runs in a CPU-level replay. No model, real-time emulator result, or hardware pass is claimed. This is independent homebrew, not affiliated with or endorsed by the hardware makers. Platform names describe compatibility.
+**Status: one whole authored game and an early prototype.** Night Ferry Dispatch plays from title to ending at full speed in an emulator. No model is in it, and no hardware pass is claimed. This is independent homebrew, not affiliated with or endorsed by the hardware makers. Platform names describe compatibility.
+
+## Night Ferry Dispatch
+
+![The ferry crosses a dark harbor, and the lighthouse beam sweeps the whole map.](docs/captures/nightferry_beam.png)
+
+Saltmere Harbor, 1931. You are the voice on the radio. You never steer. You tell
+Wren, the mate of the *Marigold*, where to go, for whom, and what would change your
+mind, and she tells you what the water will allow. Then she goes, and you watch the
+little boat cross in the dark with a doctor and a goat aboard.
+
+Eight nights and an ending, then 24 shifts of open water with no script, where
+people remember how you treated them.
+
+| | |
+| --- | --- |
+| ![Title](docs/captures/nightferry_title.png) | ![A plan, with its arrival time](docs/captures/nightferry_plan.png) |
+| ![Fog over the harbor](docs/captures/nightferry_fog.png) | ![The palette for a screen with no light](docs/captures/nightferry_bright.png) |
+
+### Why it belongs on this machine
+
+It is a game for one person, late, on a small screen, a few minutes at a time.
+The handheld does what it was good at. The tide is a palette that moves one step a
+minute, the lighthouse is a hardware window cut again on every line, and the town's
+reflection is the town, drawn once. Nine voices are mixed in software. Everything on
+the cartridge is ARM assembly, and every picture, note and instrument is computed by
+the Rust build.
+
+Wren is an agent in the plain sense. She reads the harbor, proposes, asks, acts and
+changes course. She is a set of written rules. She is not a model, and she does not
+write her own sentences. [How she works](docs/crew-agent.md).
+
+### Play it
+
+Build it as shown [below](#play-the-first-dispatch), then load `target/nightferry.gba`
+in mGBA with the BIOS skipped. It saves to 32 KiB of battery memory. The build
+leaves the logo area blank, so a console may not accept it as it is. See [running it on a console](docs/real-hardware.md).
+
+1. Point at a berth with the pad and press A. Choose whom it is for, and what Wren may do if it goes wrong.
+2. She answers with a plan and a time. Nothing moves until you say yes.
+3. She carries two. The card says where somebody wants to be, by when, and whether another berth would do.
+4. The clock runs while she sails. Lying still it waits. Hold R to let it run.
+5. SELECT lists everybody and keeps her log. START pauses, and leaving keeps the watch as it is.
+
+A new player is asked whether they came for the puzzle or for the people. The kind
+pace gives everybody half an hour more and never bars the next night. It is in the
+menu and can be changed there.
+
+### What is measured, and what is not
+
+These are results of automated tests and of an emulator.
+
+- The assembly is compared with a second copy of the rules in Rust: orders, minutes and whole nights, in state and word for word.
+- No line Wren says may be false when it is heard. A search of 1,000,000 watches found none, and the lies planted in it are all caught.
+- On every night there is a watch in which everybody is on time. From the third night on, sixty fixed habits earn one star at most, and somebody who weighs the cards earns two or three.
+- No frame was missed in the test runs. The busiest used 186 of 228 lines.
+- It has not run on a console. Nobody has listened to the music, which was checked by measurement.
+
+[Design notes](docs/design.md) hold the rules, the budget and the table of habits.
+
+## The first prototype
 
 [![Night Ferry Dispatch host showcase. The boat waits west while the green east berth is previewed.](docs/captures/fixed.svg)](docs/captures/native.svg)
 
@@ -31,6 +91,8 @@ The white line marks focus. Green means available. The east berth under the cros
 3. Cancel with B. Preview again, then press Select. The preview disappears and A refuses the now reserved berth.
 4. Press Select, A, A. The boat moves east. Left and Right change focus independently of the boat.
 
+That is the prototype in `target/ferry.gba`. The same build makes the game, `target/nightferry.gba`.
+
 The display uses [Mode 3 and KEYINPUT](https://mgba-emu.github.io/gbatek/). To change the scene, edit the moon rectangles near the top of asm/ferry.s and rebuild. The map takes 76,800 bytes of VRAM. Dispatch state lives in registers, with no stack, IWRAM or EWRAM allocation. No audio, DMA, inference, save data or asynchronous requests yet.
 
 ### Verification scope
@@ -57,7 +119,7 @@ The oracle uses Rust std. Tests add armv4t_emu 0.1.3 (MIT, default features, onl
 
 Lean into full-color maps, motion, and portable audio. The fun is getting a personal answer while a game stays alive around it, not using the handheld as a terminal.
 
-**First playable experiment:** Night Ferry Dispatch. A dispatcher reads a player's route and a real in-game tide flag, then speaks a short response with a distinctive voice while the route map remains interactive. The scheduler and route choice remain deterministic.
+**First playable experiment with a model, still to come:** A dispatcher reads a player's route and a real in-game tide flag, then speaks a short response with a distinctive voice while the route map remains interactive. The scheduler and route choice remain deterministic.
 
 **Baseline:** Stock GBA in ARM/Thumb assembly. Count model working storage, stack, screen and audio buffers separately across 32 KiB IWRAM and 256 KiB EWRAM; compare multiply-heavy kernels in IWRAM versus ordinary placement with measured ROM wait states. Do not assume a desktop emulator speed applies to a real handheld.
 

@@ -93,6 +93,13 @@ it is called from your A button, or by an order you already accepted.
 5. Otherwise refuse and say what is in the way. She names leave that would help
    only if it would change the plan and get that person ashore before one.
 
+Before any of that is said, she looks at the landing. If the person could not land
+at that berth at all, the answer is about that and not about the time: where they
+came from, whom the berth is kept for, or the one place that will do. And when the
+tide or a ship is in the way for longer than she would hold, she says when she could
+be let in, or that it is not before one. Leave that she was given and did not need,
+or could not use, gets a word too: "It is the tide. Say so, and Fort Isle would do".
+
 She asks the same question again at every mark on the way. A change may turn
 her, hold her or stop her, and each is reported and written in the log.
 
@@ -114,12 +121,19 @@ her, hold her or stop her, and each is reported and written in the log.
 
 ## Memory
 
-The save keeps three things. She offers the exception you have most
-often used for a need like theirs, and she warns you about a berth that has turned you
-away twice or more. And it keeps how the last trip went, on the rota or in open
-water, for each of the 16 people who turn up in open water: in time, late or
-left behind. When one of them calls there, they have something to say about it.
-Starting over clears all three.
+The save keeps four things. She offers the exception you have most often used for
+a need like theirs. She warns you, once a watch, about a berth that has turned you
+away twice or more. She knows how Mrs Lund and Old Brandt fared on the night of the
+spring tide, and says so before the next watch and at the end. And it keeps how the
+last trip went, on the rota or in open water, for each of the 16 people who turn up
+in open water: in time at their own berth, in time at another, late or left behind,
+and whether it was their usual kind of trip. When one of them calls there, they have
+something to say about it. Starting over clears all four.
+
+The fourth used to hold only in time, late or left, so somebody set down at a hearth
+was remembered as having caught the train. The check missed it, because its own log
+had the same three kinds. It now keeps where, when and for what each of them landed,
+and reads the words that are heard against that.
 
 ## Her lines
 
@@ -142,12 +156,12 @@ by minute, not from the routine that made the plan.
   be carried out as it was worded: the person she went to fetch comes aboard, and
   whoever she said would find no seat does not. Advice to wait has to name the
   best minute, and "nowhere else" has to be so. Watches come in pairs that share
-  a log, and what people remember has to be what happened. `FERRY_PLAYS` sets the
-  number of watches. Nine false lines and choices are planted, and each
-  has to be caught.
+  a log, and what people remember, and what is said of them as they land, has to be
+  what happened. `FERRY_PLAYS` sets the number of watches. Eleven false lines and
+  choices and four false memories are planted, and each has to be caught.
 - `tests/game_rules.rs` runs the ARM routines on a processor model. It compares
   random orders, single minutes from any state, and whole nights, in state and
   word for word. It also feeds the validator guesses and known bad plans, which
-  have to be refused. And it plays the 40 fixed habits of `src/game/habits.rs`.
+  have to be refused. And it plays the 60 fixed habits of `src/game/habits.rs`.
 - `tests/game_play.rs` lets a careless dispatcher loose on nine shifts in a full
   emulator core and compares the words on the screen with the table.

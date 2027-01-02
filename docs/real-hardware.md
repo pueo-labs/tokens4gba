@@ -31,7 +31,7 @@ header, `ferry header IN OUT` writes ours again.
 | Need | Value |
 | --- | --- |
 | ROM | under 1 MiB |
-| Save | 32 KiB SRAM or FRAM, 512 bytes used |
+| Save | 32 KiB SRAM or FRAM, under 3 KiB used |
 | Wait states | 3 then 1 with prefetch for ROM, 8 for the save |
 | Extra hardware | none |
 
