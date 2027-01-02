@@ -38,6 +38,32 @@ const GLOW: [u32; 15] = [
     0xffca80, 0xffe0a0, 0x1c3a60, 0x2c5484, 0x4a7cb0, 0x8ab4dc,
 ];
 
+/// The clock, the tide board and the signs in the panel have a bank of their own.
+/// At night it is the same as `SIGN`. On the bright screen they are ink on
+/// paper, like the panel.
+pub const BOARD: u16 = 8;
+const PAPER: [(u32, u32); 4] = [
+    (0x0b1226, 0xeef2f4),
+    (0xfff6e0, 0x101c48),
+    (0xffffff, 0x101c48),
+    (0xffd27a, 0xa83000),
+];
+
+/// The bright colors of that bank.
+pub fn paper() -> [u16; 16] {
+    bank(&SIGN.map(|c| PAPER.iter().find(|p| p.0 == c).map_or(c, |p| p.1)))
+}
+
+/// The colors a picture in this bank is drawn with.
+fn drawn(bank: u16) -> Vec<Rgb> {
+    let banks = [&BOAT, &SIGN, &MATE, &LOGO, &GLOW];
+    colors(if bank == BOARD {
+        &SIGN
+    } else {
+        banks[bank as usize]
+    })
+}
+
 fn colors<const N: usize>(p: &[u32; N]) -> Vec<Rgb> {
     p.iter().map(|c| hex(*c)).collect()
 }
@@ -874,21 +900,25 @@ pub fn pictures() -> Vec<(&'static str, u16, Vec<Canvas>)> {
         ("flag", 1, vec![flag()]),
         ("star", 1, vec![star(false), star(true)]),
         ("gauge", 1, vec![gauge()]),
-        ("arrow", 1, vec![arrow(true), arrow(false)]),
+        ("arrow", BOARD, vec![arrow(true), arrow(false)]),
         ("puff", 1, many(4, &|i| puff(i as i32))),
         ("buoy", 1, vec![buoy(false), buoy(true)]),
         ("dot", 1, vec![dot(false), dot(true)]),
-        ("slack", 1, vec![slack()]),
-        ("tide", 1, vec![word("tide")]),
+        ("slack", BOARD, vec![slack()]),
+        ("tide", BOARD, vec![word("tide")]),
         ("rain", 1, vec![rain()]),
         ("sheet", 1, vec![sheet_rain()]),
         ("gull", 1, many(4, &|i| gull(i as i32))),
-        ("pointer", 1, vec![pointer()]),
+        ("pointer", BOARD, vec![pointer()]),
         ("button", 1, vec![button()]),
-        ("digit", 1, many(11, &|i| digit(b"0123456789:"[i] as char))),
-        ("until", 1, vec![word("to 1:00")]),
-        ("holdr", 1, vec![word("hold R")]),
-        ("plate", 1, vec![plate()]),
+        (
+            "digit",
+            BOARD,
+            many(11, &|i| digit(b"0123456789:"[i] as char)),
+        ),
+        ("until", BOARD, vec![word("to 1:00")]),
+        ("holdr", BOARD, vec![word("hold R")]),
+        ("plate", BOARD, vec![plate()]),
         ("tower", 0, vec![tower(true), tower(false)]),
         ("mate", 2, many(5, &mate)),
         ("face", 2, many(people::LOOKS, &people::portrait)),
@@ -917,6 +947,7 @@ pub fn sheet() -> Sheet {
     for i in 1..16 {
         palettes[5][i] = bgr15(mix(hex(BOAT[i - 1]), hex(0x12234e), 0.55));
     }
+    palettes[BOARD as usize] = bank(&SIGN);
     let mut cels: Vec<Cel> = pictures()
         .into_iter()
         .map(|(name, bank, frames)| Cel {
@@ -924,7 +955,7 @@ pub fn sheet() -> Sheet {
             bank,
             tiles: frames
                 .iter()
-                .flat_map(|c| sprite(c, &colors(banks[bank as usize])))
+                .flat_map(|c| sprite(c, &drawn(bank)))
                 .collect(),
         })
         .collect();
@@ -937,7 +968,7 @@ pub fn sheet() -> Sheet {
         cels.push(Cel {
             name,
             bank,
-            tiles: strips(&c, w, &colors(banks[bank as usize])),
+            tiles: strips(&c, w, &drawn(bank)),
         });
     }
     cels.push(Cel {

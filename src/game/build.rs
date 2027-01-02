@@ -90,7 +90,8 @@ fn panel(face: bool) -> Vec<Tile> {
 
 const PANEL: [[u32; 6]; 2] = [
     [0x0c1636, 0x5f74ac, 0x1b2a58, 0xf6eedc, 0xffc860, 0x8f9cc0],
-    [0x101c48, 0x88a0d8, 0x30488c, 0xffffff, 0xffe060, 0xb8c8f0],
+    // Paper and ink, for a screen that has no light of its own.
+    [0xeef2f4, 0x5470ac, 0xb4c8e4, 0x101c48, 0xa83000, 0x4c5c88],
 ];
 
 fn rgb(c: u16) -> Rgb {
@@ -236,10 +237,10 @@ fn add_sprites(p: &mut Pack) {
     }
     assert!(tiles.len() <= 1024, "sprites need {} tiles", tiles.len());
     p.tiles("obj_tiles", &tiles);
-    p.halves(
-        "obj_pal",
-        both(sheet.palettes.iter().flatten().copied(), 0.7, 0.0),
-    );
+    let mut colors = both(sheet.palettes.iter().flatten().copied(), 0.7, 0.0);
+    let board = 256 + usize::from(sprites::BOARD) * 16;
+    colors[board..board + 16].copy_from_slice(&sprites::paper());
+    p.halves("obj_pal", colors);
 }
 
 fn add_places(p: &mut Pack) {
