@@ -114,6 +114,8 @@ fn every_line_fits_the_panel_at_its_widest() {
         "FAIR",
         "THIN",
         "BABY",
+        "RELIT",
+        "RELIT1",
         "FATE_LUND",
         "FATE_LUND1",
         "FATE_LUND2",

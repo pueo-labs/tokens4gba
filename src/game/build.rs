@@ -315,6 +315,17 @@ fn add_nights(p: &mut Pack, book: &mut Book) {
             _ => {}
         }
     }
+    // The nights with a keeper to carry, and the keeper's place on them.
+    let keeper = |n: usize| campaign[n].fares.iter().position(|f| f.request.keeper);
+    let dark: Vec<usize> = (0..campaign.len())
+        .filter(|n| keeper(*n).is_some())
+        .collect();
+    assert_eq!(dark, [nights::DARK_NIGHT, campaign.len() - 1]);
+    assert!(
+        dark.iter().all(|n| keeper(*n) == Some(0)),
+        "the keeper is first"
+    );
+    p.def("DARK_NIGHT", nights::DARK_NIGHT as u32);
     p.def("SPRING_NIGHT", nights::SPRING_NIGHT as u32);
     let mut table = Vec::new();
     let mut all = campaign;

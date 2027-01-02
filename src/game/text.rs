@@ -217,6 +217,15 @@ pub const LINES: &[(&str, &str)] = &[
         "FATE_BRANDT3",
         "Old Brandt lost the table and both chairs. He got the cat out himself. I have lent him my chair.",
     ),
+    // The light, when the keeper never got out to it and the next night has it lit.
+    (
+        "RELIT",
+        "You will have seen the light. Two crabbers rowed Ede out at dawn, lamp and all. I should have liked it to be us.",
+    ),
+    (
+        "RELIT1",
+        "The light is back. The crabbers took Ede out as soon as the wind let them. They would not take a penny.",
+    ),
     ("RECORD", "\x01Your best open-water card.\x02"),
     // Ending.
     (

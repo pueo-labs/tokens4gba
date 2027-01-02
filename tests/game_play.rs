@@ -1165,12 +1165,67 @@ fn nobody_is_stuck_on_a_night(t: &Table) {
     idle(&mut c, 80);
     assert_eq!(field(&c, "scene"), scene("ENDING"));
     assert_eq!(field(&c, "sv_done"), 1);
+    assert!(
+        pages(&mut c)
+            .iter()
+            .any(|p| p.contains("The crabbers took Ede out"))
+    );
+}
+
+/// Read a briefing or the ending, page by page, until it is over.
+fn pages(c: &mut Core) -> Vec<String> {
+    let (mut out, start) = (Vec::new(), field(c, "scene"));
+    while field(c, "scene") == start && out.len() < 20 {
+        out.push(panel(c));
+        tap(c, emu::A);
+        idle(c, 20);
+        tap(c, emu::A);
+        idle(c, 60);
+    }
+    out
+}
+
+/// The night after the dark one has the lamp lit. If it was not our doing, she
+/// says whose it was, and if it was, or nobody can know, she says nothing.
+fn somebody_lit_the_lamp(t: &Table) {
+    let mut save = Save::at_night(4);
+    save.set("sv_pace", 2);
+    let mut c = t.menu(Some(&save.image()));
+    into_play(&mut c);
+    lose_a_night(&mut c);
+    tap(&mut c, emu::DOWN);
+    tap(&mut c, emu::A);
+    idle(&mut c, 80);
+    assert_eq!(field(&c, "night_no"), 5);
+    let told = |p: &[String]| p.iter().any(|p| p.contains("Two crabbers rowed Ede out"));
+    let first = pages(&mut c);
+    assert!(told(&first[..2]), "{first:?}");
+    drop(c);
+
+    // Who got ashore on the dark night, the stars for it, and is there news?
+    for (lit, stars, news) in [
+        (1, 0, false),
+        (0b10011, 1, false),
+        (0b11010, 1, true),
+        (0, 2, false),
+    ] {
+        let mut save = Save::at_night(5);
+        let at = |name| (offset(name) - offset("sv_turn")) / 4 + 4;
+        save.set_word(at("sv_lit"), lit);
+        save.set_word(at("sv_stars"), stars);
+        let mut c = t.menu(Some(&save.image()));
+        tap(&mut c, emu::A);
+        idle(&mut c, 60);
+        assert_eq!(field(&c, "scene"), scene("BRIEF"));
+        assert_eq!(told(&pages(&mut c)), news, "{lit:b} {stars}");
+    }
 }
 
 type Check = (&'static str, fn(&Table));
 
 fn main() -> ExitCode {
-    let all: [Check; 20] = [
+    let all: [Check; 21] = [
+        ("somebody_lit_the_lamp", somebody_lit_the_lamp),
         ("a_watch_put_away_goes_on", a_watch_put_away_goes_on),
         ("nobody_is_stuck_on_a_night", nobody_is_stuck_on_a_night),
         (

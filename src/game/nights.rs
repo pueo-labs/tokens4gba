@@ -1534,6 +1534,9 @@ pub fn usual(known: u8) -> Option<u8> {
     WHO.get(usize::from(known)).map(|w| w.1)
 }
 
+/// The night the lamp is out. It burns again on the next.
+pub const DARK_NIGHT: usize = 4;
+
 /// The night of the spring tide, whose two stories go on afterwards.
 pub const SPRING_NIGHT: usize = 5;
 

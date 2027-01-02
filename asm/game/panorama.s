@@ -907,7 +907,22 @@ brief_step:
     cmp r0, #0
     beq 9f
     gld r1, page
-    gld r2, sv_fate             @ how it went on, for the two of the spring tide
+    gld r0, open
+    cmp r0, #0
+    gldeq r0, night_no
+    cmpeq r0, #DARK_NIGHT + 1
+    bne 14f
+    mov r0, #DARK_NIGHT         @ who lit the lamp, if it was not us?
+    bl never_out
+    gld r1, page
+    cmp r0, #0
+    beq 14f
+    subs r1, r1, #1
+    bpl 1f
+    ldr r0, =M_RELIT
+    mov r1, #1
+    b 12f
+14: gld r2, sv_fate             @ how it went on, for the two of the spring tide
     gld r0, open
     cmp r0, #0
     gldeq r0, night_no
@@ -947,6 +962,26 @@ brief_step:
     mov r0, #SC_PLAY
     bl go_scene
 9:  pop {r4, lr}
+    bx lr
+
+@ Did the keeper never get out to the light, on any try of night r0? An old log
+@ has stars and no names, and then nothing is known. Returns r0 = 1 if so.
+never_out:
+    add r1, r11, r0, lsl #2
+    add r2, r1, #g_sv_lit & 0xff
+    add r2, r2, #g_sv_lit & 0xff00
+    ldr r2, [r2]
+    add r1, r1, #g_sv_stars & 0xff
+    add r1, r1, #g_sv_stars & 0xff00
+    ldr r1, [r1]
+    mov r0, #0
+    tst r2, #1
+    bxne lr
+    cmp r2, #0
+    movne r0, #1
+    bxne lr
+    cmp r1, #0
+    moveq r0, #1
     bx lr
 
 fate_faces:                     @ for the eight lines from M_FATE_LUND on
@@ -1496,20 +1531,22 @@ ending_page:
     ldreq r1, [r1]
     cmp r1, #0
     movne r0, r1
-    cmp r4, #3
+    cmp r4, #LIGHT_PAGE
     movhs r1, #5
     movlo r1, #1
-    cmp r4, #5
+    cmp r4, #CREDIT_PAGE
     moveq r1, #0
     gst r1, face
     bl speak
     pop {r4, lr}
     bx lr
 
-.equ END_PAGES, 8
-.equ BABY_PAGE, 3
+.equ END_PAGES, 9
+.equ LIGHT_PAGE, 3
+.equ BABY_PAGE, 4
+.equ CREDIT_PAGE, 6
 ending_lines:
-    .word M_END1, 1, M_END3, M_BABY, 0, M_CREDIT, M_CREDIT1, M_CREDIT2
+    .word M_END1, 1, M_END3, M_RELIT1, M_BABY, 0, M_CREDIT, M_CREDIT1, M_CREDIT2
 
 ending_step:
     push {r4, r5, lr}
@@ -1570,7 +1607,14 @@ ending_step:
     beq 9f
     sfx tick
     gld r0, page
-    add r0, r0, #1
+    add r4, r0, #1
+    cmp r4, #LIGHT_PAGE         @ only if we never took the keeper out
+    bne 5f
+    mov r0, #NIGHTS - 1
+    bl never_out
+    cmp r0, #0
+    addeq r4, r4, #1
+5:  mov r0, r4
     cmp r0, #BABY_PAGE          @ an old log does not know about her
     gldeq r1, sv_fate
     cmpeq r1, #0
