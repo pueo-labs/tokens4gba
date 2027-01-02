@@ -155,8 +155,8 @@ impl Player<'_> {
         for _ in 0..20 {
             self.step(0);
         }
-        if self.get("page") == 4 {
-            // A new player is asked about the screen first.
+        // A new player is asked about the screen and the pace first.
+        while self.get("page") > 3 {
             self.tap(emu::A);
         }
         self.tap(emu::A);

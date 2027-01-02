@@ -4,6 +4,7 @@
 mod support;
 
 use ferry::game::build::{HEADER, Header, supply_logo, write_header};
+use ferry::game::echo::{ECHOES, KNOWN};
 use ferry::game::font;
 use ferry::game::nights::{EBBING, MAKING, Shift, campaign, open_water, rule, streams};
 use ferry::game::rules::*;
@@ -99,16 +100,37 @@ fn every_line_fits_the_panel_at_its_widest() {
     let widest = |v: &[&'static str]| *v.iter().max_by_key(|s| width(s)).expect("lines");
     // Said by the mate, beside her picture, and waiting for the A key.
     for n in [
-        "TOO_LATE", "TURNED", "THINK", "THINK1", "THINK2", "END1", "HOME", "HOME1", "HOME2",
-        "END3", "GOLD", "FAIR", "THIN",
+        "TOO_LATE",
+        "TURNED",
+        "THINK",
+        "THINK1",
+        "THINK2",
+        "END1",
+        "HOME",
+        "HOME1",
+        "HOME2",
+        "END3",
+        "GOLD",
+        "FAIR",
+        "THIN",
+        "BABY",
+        "FATE_LUND",
+        "FATE_LUND1",
+        "FATE_LUND2",
+        "FATE_LUND3",
+        "FATE_BRANDT",
+        "FATE_BRANDT1",
+        "FATE_BRANDT2",
+        "FATE_BRANDT3",
     ] {
         check(fill(line(n), [name, "", "", ""]), WITH_FACE, true);
     }
     // Her answers and her news, in every way the lines can follow each other.
-    let speeches: [&[&str]; 10] = [
-        &["CAUSE", "PLAN", "NOTE"],
+    let speeches: [&[&str]; 11] = [
+        &["CAUSE", "OPENS", "PLAN", "NOTE"],
+        &["NOLAND", "WARN"],
         &["CAUSE", "HOLDS", "WARN"],
-        &["CAUSE", "STOP"],
+        &["CAUSE", "OPENS", "STOP"],
         &["SLIPS", "WARN"],
         &["REOPEN", "WARN"],
         &["BOARDS", "WARN"],
@@ -127,6 +149,28 @@ fn every_line_fits_the_panel_at_its_widest() {
         }
     }
     println!("{ways} ways to speak");
+    // What becomes of people: the berth and the word, whoever it is.
+    for e in ECHOES {
+        for (said, way) in [
+            ("LANDS", 0),
+            ("LANDS_NEAR", 1),
+            ("LANDS_BY_LEAVE", 1),
+            ("LANDS_LATE", 2),
+        ] {
+            let said = SAYS.iter().find(|l| l.name == said).expect("a landing");
+            let s = if e.whole {
+                String::new()
+            } else {
+                fill(said.text, [e.name, "", "", ""]) + " "
+            };
+            check(fill(&(s + e.words[way]), [""; 4]), WITH_FACE, true);
+        }
+        check(e.words[3].into(), WITH_FACE, true);
+    }
+    let calls = fill(&follow(&["CALLS"])[0], [name, "", "", ""]);
+    for words in KNOWN.iter().flatten() {
+        check(format!("{calls} {words}"), WITH_FACE, true);
+    }
     for s in follow(&["BERTH"]) {
         check(fill(&s, [""; 4]), PLAIN, false);
     }
@@ -146,11 +190,10 @@ fn every_line_fits_the_panel_at_its_widest() {
         }
         for who in ["SERVE", "SERVE1", "SERVE2"] {
             let who = fill(line(who), ["", "", "", i]);
-            check(
-                fill(line("SLIP"), ["", &who, widest(&unless), ""]),
-                PLAIN,
-                false,
-            );
+            for slip in ["SLIP", "SLIP_ONE"] {
+                let s = fill(line(slip), ["", &who, widest(&unless), ""]);
+                check(s, PLAIN, false);
+            }
         }
     }
     for n in [
@@ -161,6 +204,14 @@ fn every_line_fits_the_panel_at_its_widest() {
         "OVER",
         "OPEN_SHUT",
         "OPEN_MENU",
+        "OPEN_FIRST",
+        "RESUME",
+        "PACE",
+        "PACE1",
+        "ASK_PACE",
+        "AFTER",
+        "AFTER_ON",
+        "PAUSE3",
         "MENU_NEW",
         "LIST_NONE",
     ] {
@@ -256,11 +307,13 @@ fn follow(topics: &[&str]) -> Vec<String> {
     for t in topics {
         let mut next = Vec::new();
         for (words, need, never) in out {
-            let may_skip = topics.len() > 1 && matches!(*t, "CAUSE" | "NOTE" | "WARN");
+            let may_skip = topics.len() > 1 && matches!(*t, "CAUSE" | "OPENS" | "NOTE" | "WARN");
             if may_skip {
                 next.push((words.clone(), need, never));
             }
-            for l in SAYS.iter().filter(|l| l.topic == *t) {
+            // Somebody with no landing there is never said to land late.
+            let mine = |l: &&says::Line| topics[0] != "NOLAND" || l.name != "NEWS_LATE";
+            for l in SAYS.iter().filter(|l| l.topic == *t).filter(mine) {
                 let (need, never) = (need | l.need, never | l.never);
                 let fits = need & never == 0 && apart.iter().all(|a| (need & a).count_ones() < 2);
                 if fits {
@@ -285,6 +338,7 @@ fn words_use_only_glyphs_we_have_and_plain_marks() {
     let all = shifts();
     let mut texts: Vec<&str> = LINES.iter().map(|l| l.1).collect();
     texts.extend(SAYS.iter().map(|l| l.text));
+    texts.extend(ferry::game::echo::words().map(|w| -> &str { w }));
     for s in &all {
         texts.extend(
             s.fares
@@ -310,7 +364,10 @@ fn promised(words: &str, flood: bool) -> Vec<u8> {
     (0..PLACES as u8)
         .filter(|p| {
             let name = NAMES[*p as usize].trim_start_matches("the ").to_lowercase();
-            let hearth = plain.contains("any other hearth")
+            if plain.contains(&format!("hearth but {name}")) {
+                return false;
+            }
+            let hearth = (plain.contains("any other hearth") || plain.contains("any hearth but"))
                 && line(&format!(
                     "PLACE{}",
                     if *p == 0 {
@@ -473,10 +530,12 @@ fn saves_read_back_and_damage_is_noticed() {
     // A log from the first version, which knew less.
     s.set("sv_carried", 30);
     s.set("sv_past", 0x1234);
-    let [second, first] = s.old_images().map(|o| Save::read(&o).expect("an old log"));
+    let [third, second, first] = s.old_images().map(|o| Save::read(&o).expect("an old log"));
     assert_eq!((first.get("sv_night"), first.get("sv_screen")), (5, 0));
     assert_eq!(first.get("sv_extra"), 16);
     assert_eq!((second.get("sv_screen"), second.get("sv_past")), (1, 0));
+    // What the third one remembered of a trip could be wrong, so it is forgotten.
+    assert_eq!((third.get("sv_screen"), third.get("sv_past")), (1, 0));
 }
 
 #[test]
@@ -484,4 +543,48 @@ fn the_build_gives_the_same_image_twice() {
     let first = cart().rom.clone();
     ferry::game::build::build().unwrap();
     assert!(std::fs::read(ferry::game::build::IMAGE).unwrap() == first);
+}
+
+/// Everybody on the rota has a word for each way it can go, and it is theirs.
+#[test]
+fn everybody_on_the_rota_has_their_own_words() {
+    let mut used = Vec::new();
+    for (n, s) in campaign().iter().enumerate() {
+        for f in &s.fares {
+            let row = f.request.echo;
+            // Loads have no voice, but for the two that a life hangs on.
+            if f.request.need == CARGO || f.name == "mail" {
+                continue;
+            }
+            assert!(row != NOBODY, "night {}: no words for {}", n + 1, f.name);
+            let e = &ECHOES[usize::from(row)];
+            assert_eq!((e.night, e.name), (n + 1, f.name.as_str()));
+            used.push(row);
+            let near = (0..PLACES as u8).any(|p| {
+                let h = Harbor::new(&s.night);
+                p != f.request.to
+                    && (h.lands(&f.request, p, 0).is_ok()
+                        || p == EAST
+                            && !f.request.strict
+                            && f.request.from != p
+                            && SERVES[EAST as usize] >> f.request.need & 1 != 0
+                            && s.night.tide.iter().any(|t| t >> 5 >= SPRING))
+            });
+            assert_eq!(
+                near,
+                !e.words[1].is_empty(),
+                "{} on night {}",
+                f.name,
+                n + 1
+            );
+            assert!(
+                [0, 2, 3].iter().all(|i| !e.words[*i].is_empty()),
+                "{}",
+                f.name
+            );
+        }
+    }
+    used.sort_unstable();
+    used.dedup();
+    assert_eq!(used.len(), ECHOES.len(), "words for nobody");
 }

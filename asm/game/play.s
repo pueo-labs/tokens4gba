@@ -3,7 +3,7 @@
 .text
 
 play_start:
-    push {r4, lr}
+    push {r4, r5, lr}
     ldr r0, =VRAM + 0xb000
     ldr r1, =d_fog_map
     mov r2, #0x1000
@@ -74,6 +74,14 @@ play_start:
     ldr r1, =1454
     ldrh r0, [r4, r1]
     bl play_song
+    ldr r0, =resume             @ go on with a watch, or begin one
+    ldr r5, [r0]
+    mov r1, #0
+    str r1, [r0]
+    cmp r5, #0
+    blne keep_restore
+    cmp r5, #0
+    bleq keep_clear
     ldrb r0, [r4, #TABLE * 3]
     tst r0, #RAIN
     moveq r0, #SND_lapping + 1
@@ -85,9 +93,11 @@ play_start:
     mov r0, #0
     gst r0, toast
     gst r0, top
+    cmp r5, #0
+    blne close_menu             @ it was put away from a menu
     bl draw_harbor
     display 0x00, 0x7f40
-    pop {r4, lr}
+    pop {r4, r5, lr}
     bx lr
 
 play_colors:
@@ -315,7 +325,7 @@ cards:
     setarg 0, r0
     ldrh r0, [r4, #14]
     setarg 1, r0
-    ldrh r0, [r4, #8]
+    due_of r0, r6
     setarg 2, r0
     ldrh r0, [r4, #12]
     setarg 3, r0
@@ -506,7 +516,15 @@ show_slip:
     ldr r1, =M_UNLESS
     add r0, r0, r1
     setarg 2, r0
-    say SLIP
+    gld r0, a_place             @ is there anybody else to choose?
+    gld r1, a_serve
+    mov r2, #1
+    bl crew_next_serve
+    gld r1, a_serve
+    cmp r0, r1
+    ldreq r0, =M_SLIP_ONE
+    ldrne r0, =M_SLIP
+    bl speak
     gset t_speed, 255
     pop {r4, lr}
     bx lr
@@ -538,6 +556,9 @@ slip:
     gld r0, a_place
     gld r1, a_serve
     bl crew_next_serve
+    gld r1, a_serve
+    cmp r0, r1                  @ nobody else
+    beq 9f
     gst r0, a_serve
     bl habit
     b 21f
@@ -682,6 +703,7 @@ plan:
     str r3, [r1, r0, lsl #2]
 4:  bl accept_plan
     bl back_to_roam
+    bl keep_store
 9:  pop {r4, lr}
     bx lr
 
@@ -845,7 +867,7 @@ open_list:
     cmp r0, #WAITING
     cmpne r0, #ABOARD
     bne 4f
-    ldrh r8, [r4, #8]
+    due_of r8, r6
     add r1, r11, #g_list & 0xff
     add r1, r1, #g_list & 0xff00
     add r1, r1, r7, lsl #2      @ make room from the end
@@ -853,10 +875,7 @@ open_list:
 2:  cmp r3, #0
     beq 3f
     ldr r0, [r1, #-4]
-    gld r2, night
-    add r2, r2, #0x500
-    add r2, r2, r0, lsl #4
-    ldrh r2, [r2, #8]
+    due_of r2, r0
     cmp r2, r8
     bls 3f
     str r0, [r1], #-4
@@ -900,7 +919,7 @@ show_list:
     ldrb r0, [r2, #1]
     add r0, r0, r3
     setarg 1, r0
-    ldrh r0, [r2, #8]
+    due_of r0, r6
     setarg 2, r0
     ldrb r0, [r2]
     add r0, r0, r3
@@ -1081,6 +1100,7 @@ pause:
     cmp r5, #1
     blo 1f
     beq 6f
+    bl keep_store               @ the watch will keep
     mov r0, #SC_TITLE
 5:  bl go_scene
     sfx yes
@@ -1115,4 +1135,5 @@ wind_up:
 .section .ewram, "aw", %nobits
 .balign 4
 box_words:  .space WORDS        @ the box under a menu
+resume:     .space 4            @ 1 to go on with the watch in keep_buf
 .text

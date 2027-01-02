@@ -1,12 +1,14 @@
 @ The watch log in cartridge RAM: two copies, written in turn.
-@ Each copy is a mark, 49 words, and a check word written last. If the power
+@ Each copy is a mark, 53 words, and a check word written last. If the power
 @ goes during a save, the older copy is still whole. Older logs have other marks
-@ and fewer words: 48 from before anybody in open water remembered a trip, and 37
-@ from before the screen setting and the town windows. They are read too, and
-@ what they lack starts at zero.
+@ and fewer words: 49 from when people in open water remembered a trip in two
+@ bits, 48 from before that, and 37 from before the screen setting and the town
+@ windows. They are read too, and what they lack starts at zero. So do the trips
+@ kept in two bits, for some of those were wrong.
 
-.equ SAVE_MARK, 0x4e464433      @ "NFD3"
-.equ SAVE_WORDS, 49
+.equ SAVE_MARK, 0x4e464434      @ "NFD4"
+.equ SAVE_WORDS, 53
+.equ TWO_BIT_WORDS, 49
 .equ PLAIN_WORDS, 48
 .equ OLD_WORDS, 37
 .equ EXTRA_MOST, 16             @ windows lit for people carried in open water
@@ -40,9 +42,12 @@ save_read:
     subs r2, r2, r1             @ how many versions ago
     beq 2f
     cmp r2, #1
-    moveq r4, #PLAIN_WORDS
+    moveq r4, #TWO_BIT_WORDS
     beq 2f
     cmp r2, #2
+    moveq r4, #PLAIN_WORDS
+    beq 2f
+    cmp r2, #3
     bne 3f
     mov r4, #OLD_WORDS
 2:  add r2, r4, #1
@@ -92,6 +97,10 @@ fn save_load
     gst r3, sv_flash
     gst r3, sv_extra
     gst r3, sv_past
+    str r3, [r11, #g_sv_past + 4]
+    gst r3, sv_fate
+    gst r3, sv_pace
+    gst r3, sv_tries
     add r0, r11, #(g_sv_lit & 0xff)
     add r0, r0, #(g_sv_lit & 0xff00)
     mov r2, #8
@@ -102,6 +111,9 @@ fn save_load
     add r0, r0, #(g_sv_turn & 0xff00)
     mov r2, r7, lsl #2
     bl copy_bytes
+    cmp r7, #TWO_BIT_WORDS
+    moveq r0, #0
+    gsteq r0, sv_past
     cmp r7, #OLD_WORDS          @ an old log knows how many, but not who
     bne 2f
     gld r0, sv_carried
@@ -146,9 +158,10 @@ fn save_store
 
 @ Forget everything but the settings, and start from the first night.
 fn save_clear
-    push {r4, r5, lr}
+    push {r4-r6, lr}
     gld r4, sv_screen
     gld r5, sv_flash
+    gld r6, sv_pace
     gld r2, sv_turn
     add r0, r11, #(g_sv_turn & 0xff)
     add r0, r0, #(g_sv_turn & 0xff00)
@@ -160,7 +173,112 @@ fn save_clear
     gst r2, sv_turn
     gst r4, sv_screen
     gst r5, sv_flash
+    gst r6, sv_pace
     bl save_store
-    pop {r4, r5, lr}
+    bl keep_clear
+    pop {r4-r6, lr}
+    bx lr
+
+@ The watch in progress, so that it can be left and gone on with. It is written
+@ whenever she sets off and when the player leaves for the title: the name of
+@ this build, a check word, the state of the harbor and the words of the box on
+@ show. The name goes in last, so half of a watch is never read. A different
+@ build does not know the name.
+.equ KEEP_AT, SRAM + 0x400
+.equ KEEP_BYTES, g_t_ptr - g_night_no
+.equ KEEP_SIZE, KEEP_BYTES + WORDS
+
+@ Returns the check word of keep_buf in r0.
+keep_sum:
+    ldr r0, =keep_buf + 8
+    ldr r2, =KEEP_SIZE / 4
+    b save_sum
+
+fn keep_store
+    push {lr}
+    bl keep_clear
+    ldr r0, =keep_buf + 8
+    add r1, r11, #g_night_no
+    ldr r2, =KEEP_BYTES
+    bl copy_words
+    ldr r1, =box_words
+    mov r2, #WORDS
+    bl copy_words
+    bl keep_sum
+    ldr r1, =keep_buf
+    ldr r2, =BUILD_ID
+    stm r1, {r0, r2}            @ the check word, then the name
+    ldr r0, =KEEP_AT + 8
+    add r1, r1, #8
+    ldr r2, =KEEP_SIZE
+    bl copy_bytes
+    ldr r0, =KEEP_AT
+    ldr r1, =keep_buf
+    mov r2, #8
+    bl copy_bytes
+    pop {lr}
+    bx lr
+
+@ Read it into keep_buf. g_kept is 1 if there is one to go on with.
+fn keep_read
+    push {lr}
+    ldr r0, =keep_buf
+    ldr r1, =KEEP_AT
+    mov r2, #8
+    bl copy_bytes
+    mov r0, #0
+    gst r0, kept
+    ldr r1, =keep_buf
+    ldr r1, [r1, #4]
+    ldr r2, =BUILD_ID
+    cmp r1, r2
+    bne 9f
+    ldr r0, =keep_buf + 8
+    ldr r1, =KEEP_AT + 8
+    ldr r2, =KEEP_SIZE
+    bl copy_bytes
+    bl keep_sum
+    ldr r1, =keep_buf
+    ldr r1, [r1]
+    cmp r0, r1
+    moveq r0, #1
+    gsteq r0, kept
+9:  pop {lr}
+    bx lr
+
+@ Put the harbor back as it was in keep_buf.
+fn keep_restore
+    push {lr}
+    add r0, r11, #g_night_no
+    ldr r1, =keep_buf + 8
+    ldr r2, =KEEP_BYTES
+    bl copy_words
+    ldr r0, =box_words
+    mov r2, #WORDS
+    bl copy_words
+    pop {lr}
+    bx lr
+
+fn keep_clear
+    mov r1, #0
+    gst r1, kept
+    ldr r0, =KEEP_AT
+    mov r2, #8
+1:  strb r1, [r0], #1
+    subs r2, r2, #1
+    bne 1b
+    bx lr
+
+@ Copy r2 bytes, whole words, from r1 to r0. Both move on.
+copy_words:
+1:  ldr r3, [r1], #4
+    str r3, [r0], #4
+    subs r2, r2, #4
+    bgt 1b
     bx lr
 .ltorg
+
+.section .ewram, "aw", %nobits
+.balign 4
+keep_buf:   .space KEEP_SIZE + 8
+.text

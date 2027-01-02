@@ -115,10 +115,11 @@ sky_facts:
     pop {r4, lr}
     bx lr
 
-@ Would person r4 get off at berth r7, and late, if she came at minute r8?
+@ Would person r4, number r6, get off at berth r7, and late, if she came at
+@ minute r8?
 late_there:
     push {lr}
-    ldrh r0, [r4, #8]
+    due_of r0, r6
     cmp r8, r0
     movls r0, #0
     bls 9f
@@ -155,7 +156,7 @@ warnings:
     ldrbeq r0, [r4]
     cmpeq r0, r7
     bne 3f
-    ldrh r0, [r4, #8]
+    due_of r0, r6
     cmp r8, r0
     bhi 7f
 3:  each_request
@@ -179,7 +180,7 @@ warnings:
     cmp r6, r9
     beq 8f
     know F_LATE_TOO
-8:  ldrh r0, [r4, #8]
+8:  due_of r0, r6
     setarg 5, r0
     ldrh r0, [r4, #10]
     setarg 7, r0
@@ -257,6 +258,10 @@ plan_facts:
     add r1, r11, #g_sv_trouble & 0xff
     add r1, r1, #g_sv_trouble & 0xff00
     ldr r0, [r1, r7, lsl #2]
+    gld r1, wary                @ once in a watch is enough
+    mov r1, r1, lsr r7
+    tst r1, #1
+    movne r0, #0
     cmp r0, #2
     orrhs r4, r4, #F_WARY
     gld r0, a_start
@@ -419,6 +424,82 @@ left_behind:
 9:  pop {r4-r6, r8, lr}
     bx lr
 
+@ When the tide will let her through, for an answer that is no.
+opens:
+    push {lr}
+    gld r0, p_verdict
+    cmp r0, #REFUSE
+    bne 9f
+    gld r0, p_cause
+    cmp r0, #TIDE
+    cmpne r0, #TAKEN
+    cmpne r0, #RESERVED
+    bne 9f
+    ldr r0, =MINUTES
+    mov r1, #0
+    bl soonest
+    movs r3, r0
+    mov r2, #F_K1
+    bne 1f
+    ldr r0, =MINUTES
+    mov r1, #NO_BANK
+    bl soonest
+    movs r3, r0
+    mov r2, #F_K1 | F_K4
+    bne 1f
+    gld r0, p_cause             @ a patient may call yet, and open East Pier
+    cmp r0, #RESERVED
+    beq 9f
+    mov r2, #F_K4
+    b 2f
+1:  gld r0, p_cause             @ for a ship, she has said when it sails
+    cmp r0, #TAKEN
+    beq 9f
+    gld r0, a_time
+    add r0, r0, r3
+    setarg 3, r0
+2:  gld r0, facts
+    orr r0, r0, r2
+    gst r0, facts
+9:  pop {lr}
+    bx lr
+
+@ Is the berth ordered no landing for the person served, whatever the way there
+@ is like? Returns r0 = 0 if there is nothing to say, and sets the facts if
+@ there is.
+no_landing:
+    push {r4, r7, lr}
+    gld r0, a_serve
+    bl crew_fare
+    cmp r0, #ABOARD
+    bne 8f
+    gld r1, p_verdict
+    cmp r1, #DIVERT
+    beq 8f
+    gld r7, a_place
+    cmp r1, #REFUSE
+    gldne r0, p_eta
+    gldeq r0, a_time
+    bl crew_lands
+    cmp r0, #0
+    beq 9f
+    cmp r0, #KEPT               @ East Pier has its own word for no
+    gldeq r1, p_verdict
+    cmpeq r1, #REFUSE
+    beq 8f
+    cmp r0, #ONLY
+    ldrbeq r1, [r4, #1]
+    streq r1, [r11, #g_arg + 4]
+    gld r1, facts
+    bic r1, r1, #F_K1 | F_K2 | F_K3 | F_K4
+    mov r2, #F_K1 >> 1
+    orr r1, r1, r2, lsl r0
+    gst r1, facts
+    b 9f
+8:  mov r0, #0
+9:  pop {r4, r7, lr}
+    bx lr
+
 @ Remember that the berth asked for turned us away.
 trouble:
     gld r0, a_place
@@ -441,14 +522,33 @@ fn say_plan
     blls trouble
 1:  bl plan_facts
     bl say_start
+    bl no_landing               @ that comes before the way there
+    cmp r0, #0
+    beq 3f
+    mov r0, #T_NOLAND
+    bl say_on
+    mov r0, #T_WARN
+    b 2f
+3:    bl opens
     mov r0, #T_CAUSE
+    bl say_on
+    mov r0, #T_OPENS
     bl say_on
     mov r0, #T_PLAN
     bl say_on
     mov r0, #T_NOTE
     bl say_on
-    mov r0, #T_SEATS
-    bl say_on
+    gld r0, facts
+    tst r0, #F_GO
+    tstne r0, #F_WARY
+    beq 1f
+    gld r0, wary
+    gld r1, a_place
+    mov r2, #1
+    orr r0, r0, r2, lsl r1
+    gst r0, wary
+1:  mov r0, #T_SEATS
+2:  bl say_on
     bl say_end
     pop {lr}
     bx lr
@@ -633,25 +733,42 @@ tell_calls:
     gld r1, night
     add r1, r1, #0x500
     add r1, r1, r6, lsl #4
-    ldrb r1, [r1, #4]
-    movs r1, r1, lsr #1
+    bl trip_kept
+    cmp r0, #0
     beq 1f
-    sub r1, r1, #1
-    gld r0, sv_past
-    mov r2, r1, lsl #1
-    mov r0, r0, lsr r2
-    ands r0, r0, #3
+    ldr r2, [r1]                @ r1 = its word, r3 = its place there
+    mov r2, r2, lsr r3
+    ands r2, r2, #15
     beq 1f
-    add r1, r1, r1, lsl #1
-    add r1, r1, r0
-    ldr r0, =M_KNOW - 1
-    add r0, r0, r1
+    tst r2, #ODD
+    movne r0, #17               @ not about their usual business
+    and r2, r2, #7
+    add r2, r2, r0, lsl #2
+    ldr r0, =M_KNOW - 5         @ people count from 1, and so do the ways it went
+    add r0, r0, r2
     setarg 2, r0
     mov r0, #T_KNOWS
     bl say_on
 1:  bl say_end
     gset mode, MD_TOLD
 9:  pop {lr}
+    bx lr
+
+@ Where the save keeps the last trip of the person whose request is r1. Returns
+@ r0 = their number from 1, or 0 for somebody it does not know, r1 = the word
+@ and r3 = how far up it.
+fn trip_kept
+    ldrb r0, [r1, #4]
+    and r0, r0, #0x7e
+    movs r0, r0, lsr #1
+    bxeq lr
+    sub r3, r0, #1
+    add r1, r11, #g_sv_past & 0xff
+    add r1, r1, #g_sv_past & 0xff00
+    cmp r3, #8
+    addhs r1, r1, #4
+    and r3, r3, #7
+    mov r3, r3, lsl #2
     bx lr
 
 tell_boards:
@@ -695,7 +812,7 @@ tell_boards:
     bx lr
 
 tell_lands:
-    push {r4, lr}
+    push {r4, r8, lr}
     bl who
     mov r4, r0
     mov r2, #0
@@ -706,22 +823,60 @@ tell_lands:
     gset face, 5
     ldrb r0, [r4, #1]
     mov r2, #0
+    mov r3, #NEAR
     cmp r7, #3
     bne 1f
     cmp r0, r1
     moveq r2, #F_BEST
+    moveq r3, #IN_TIME
     movne r2, #F_LEAVE
-1:    cmp r7, #1                  @ late is nothing to grin about
+1:  cmp r7, #1                  @ late is nothing to grin about
     moveq r2, #F_LATE
+    moveq r3, #TARDY
     moveq r0, #1
     gsteq r0, face
     gst r2, facts
-    sfx lands
+    mov r0, r6
+    bl echo_of
+    mov r8, r1
+    cmp r0, #0
+    beq 2f
+    setarg 2, r0
+    know F_K1
+2:  sfx lands
+    bl say_start
+    cmp r8, #0                  @ some words stand alone
+    bne 3f
     mov r0, #T_LANDS
-    bl announce
+    bl say_on
+3:  gld r0, facts
+    tst r0, #F_K1
+    movne r0, #T_ECHO
+    blne say_on
+    bl say_end
+    gset mode, MD_TOLD
     mov r0, #2
     bl set_off
-    pop {r4, lr}
+    pop {r4, r8, lr}
+    bx lr
+
+@ What Wren has to say about how it went for person r0. r3 = how it went.
+@ Returns r0 = message, or 0 for nobody in particular, and r1 = 1 if it stands
+@ alone.
+fn echo_of
+    gld r1, night
+    add r1, r1, r0
+    ldr r2, =ECHO_AT
+    ldrb r1, [r1, r2]
+    and r0, r1, #127
+    cmp r0, #127
+    moveq r0, #0
+    moveq r1, #0
+    bxeq lr
+    mov r1, r1, lsr #7
+    ldr r2, =M_ECHO - 1
+    add r2, r2, r3
+    add r0, r2, r0, lsl #2
     bx lr
 
 @ Passenger r6 starts to walk. r0 = 1 to board, 2 to go home.
@@ -937,8 +1092,11 @@ say_news:
     push {lr}
     bl draw_path
     bl plan_facts
+    bl opens
     bl say_start
     mov r0, #T_CAUSE
+    bl say_on
+    mov r0, #T_OPENS
     bl say_on
     mov r0, r8
     bl say_on

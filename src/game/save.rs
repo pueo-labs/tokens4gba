@@ -2,7 +2,10 @@
 
 use super::layout::offset;
 
-pub const WORDS: usize = 49;
+pub const WORDS: usize = 53;
+/// Words in a log that remembered trips in two bits. Those could be wrong, and
+/// are forgotten.
+pub const TWO_BIT_WORDS: usize = 49;
 /// Words in a log from before anybody in open water remembered a trip.
 pub const PLAIN_WORDS: usize = 48;
 /// Words in a log from before the screen setting and the town windows.
@@ -10,7 +13,7 @@ pub const OLD_WORDS: usize = 37;
 /// Windows lit for people nobody can name: old logs and open water.
 pub const EXTRA_MOST: u32 = 16;
 pub const COPY: usize = 0x100;
-const MARK: u32 = 0x4e46_4433;
+const MARK: u32 = 0x4e46_4434;
 
 /// Check word over the mark and the saved words.
 pub fn check(words: &[u32]) -> u32 {
@@ -42,6 +45,15 @@ impl Save {
         self.0[Self::at(name)] = value;
     }
 
+    /// How the last trip went for everybody in open water.
+    pub fn past(&self) -> [u32; 2] {
+        [0, 1].map(|i| self.0[Self::at("sv_past") + i])
+    }
+
+    pub fn set_past(&mut self, past: [u32; 2]) {
+        self.0[Self::at("sv_past")..][..2].copy_from_slice(&past);
+    }
+
     pub fn set_word(&mut self, at: usize, value: u32) {
         self.0[at] = value;
     }
@@ -63,10 +75,11 @@ impl Save {
     }
 
     /// The same log as earlier versions of the cartridge wrote it.
-    pub fn old_images(&self) -> [Vec<u8>; 2] {
+    pub fn old_images(&self) -> [Vec<u8>; 3] {
         [
-            self.written(MARK - 1, PLAIN_WORDS),
-            self.written(MARK - 2, OLD_WORDS),
+            self.written(MARK - 1, TWO_BIT_WORDS),
+            self.written(MARK - 2, PLAIN_WORDS),
+            self.written(MARK - 3, OLD_WORDS),
         ]
     }
 
@@ -91,15 +104,21 @@ impl Save {
                 .collect();
             let count = match words[0] {
                 MARK => WORDS,
-                m if m == MARK - 1 => PLAIN_WORDS,
-                m if m == MARK - 2 => OLD_WORDS,
+                m if m == MARK - 1 => TWO_BIT_WORDS,
+                m if m == MARK - 2 => PLAIN_WORDS,
+                m if m == MARK - 3 => OLD_WORDS,
                 _ => return None,
             };
             if check(&words[..=count]) != words[count + 1] {
                 return None;
             }
             let mut s = Self::default();
-            s.0[..count].copy_from_slice(&words[1..=count]);
+            let kept = if count == TWO_BIT_WORDS {
+                PLAIN_WORDS
+            } else {
+                count
+            };
+            s.0[..kept].copy_from_slice(&words[1..=kept]);
             if count == OLD_WORDS {
                 s.set("sv_extra", s.get("sv_carried").min(EXTRA_MOST));
             }

@@ -6,7 +6,7 @@ use super::paint::{
 };
 use super::rules::{AT, CHANNELS, LAMP, NO_FOG, NODES, Night, RAIN, SERVES};
 use super::text::{Book, LINES, PLACES};
-use super::{art, font, layout, music, nights, says, scene, sprites};
+use super::{art, echo, font, layout, music, nights, says, scene, sprites};
 use crate::rom;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -307,6 +307,15 @@ fn add_nights(p: &mut Pack, book: &mut Book) {
     p.def("NIGHTS", campaign.len() as u32);
     p.def("ROTA", campaign.iter().map(|s| s.fares.len() as u32).sum());
     p.def("SHIFTS", nights::SHIFTS as u32);
+    p.def("ECHO_AT", nights::ECHO_AT as u32);
+    for (i, f) in campaign[nights::SPRING_NIGHT].fares.iter().enumerate() {
+        match f.name.as_str() {
+            "Mrs Lund" => p.def("LUND", i as u32),
+            "Old Brandt" => p.def("BRANDT", i as u32),
+            _ => {}
+        }
+    }
+    p.def("SPRING_NIGHT", nights::SPRING_NIGHT as u32);
     let mut table = Vec::new();
     let mut all = campaign;
     all.extend(nights::open_water());
@@ -339,6 +348,9 @@ fn add_nights(p: &mut Pack, book: &mut Book) {
         ] {
             blob.extend(v.to_le_bytes());
         }
+        assert_eq!(blob.len(), nights::ECHO_AT);
+        blob.extend(nights::echo_bytes(&s.night));
+        blob.resize(blob.len().next_multiple_of(4), 0);
         table.push(blob);
     }
     p.def("NIGHT_SIZE", table[0].len() as u32);
@@ -544,6 +556,11 @@ fn assets() -> Result<Pack, String> {
         let id = book.add(line);
         p.def(&format!("M_{name}"), id.into());
     }
+    p.def("M_KNOW", book.at.len() as u32);
+    p.def("M_ECHO", (book.at.len() + echo::KNOWN.len() * 4) as u32);
+    for words in echo::words() {
+        book.add(words);
+    }
     add_says(&mut p, &mut book);
     add_nights(&mut p, &mut book);
     p.words("text_at", book.at.iter().copied());
@@ -578,6 +595,12 @@ fn assets() -> Result<Pack, String> {
         at += *words as u32 * 4;
     }
     p.def("G_SIZE", at);
+    // A watch put away in the save is only good for the program that wrote it.
+    let parts = p.files.iter().flat_map(|f| &f.1).chain(p.defs.as_bytes());
+    let id = parts.fold(0x811c_9dc5u32, |h, b| {
+        (h ^ u32::from(*b)).wrapping_mul(0x0100_0193)
+    });
+    p.def("BUILD_ID", id | 1);
     for (prefix, names) in [("SC", &layout::SCENES[..]), ("MD", &layout::MODES[..])] {
         for (i, n) in names.iter().enumerate() {
             p.def(&format!("{prefix}_{n}"), i as u32);

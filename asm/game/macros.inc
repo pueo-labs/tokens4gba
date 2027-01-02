@@ -81,9 +81,14 @@
 .equ LULL, 8                    @ quiet minutes before the next one calls
 .equ MUSING, 2
 .equ PATIENCE, 90               @ the longest she will offer to wait
-.equ IN_TIME, 1                 @ how somebody's last trip went
-.equ TARDY, 2
-.equ LEFT, 3
+.equ CROWD, 4                   @ in open water nobody else calls then
+.equ IN_HAND, 30                @ and whoever calls has this much time to spare
+.equ KINDLY, 30                 @ what the kind pace adds to everybody's time
+.equ IN_TIME, 1                 @ how somebody's trip went
+.equ NEAR, 2
+.equ TARDY, 3
+.equ LEFT, 4
+.equ ODD, 8                     @ not about their usual business
 .equ ANCHOR, 10                 @ minutes it costs to stop and ask
 .equ LAST_CALL, 270             @ half past twelve
 
@@ -130,6 +135,12 @@
     cmp r12, #2
     ldreq r12, =\bytes
     addeq \reg, \reg, r12
+.endm
+
+@ When person idx has to be ashore.
+.macro due_of reg, idx
+    add \reg, r11, \idx, lsl #2
+    ldr \reg, [\reg, #g_dues]
 .endm
 
 .macro setarg n, reg

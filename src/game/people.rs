@@ -238,12 +238,12 @@ const PEOPLE: [(&str, Look); GOAT - 1] = [
 /// Which face and figure belong to a name.
 pub fn look(name: &str, need: u8) -> u8 {
     let known = PEOPLE.iter().position(|p| name.contains(p.0));
-    let crates = ["Blood", "Mail", "Medicine", "supper", "piano"];
+    let crates = ["blood", "mail", "medicine", "supper", "piano"];
     let other = match name {
         n if need == CARGO || crates.iter().any(|c| n.contains(c)) => 0,
-        "Choir" | "The choir" => 13,
-        "Two cousins" => 10,
-        "A goat" => GOAT as u8,
+        "the choir" => 13,
+        "two cousins" => 10,
+        "a goat" => GOAT as u8,
         _ => 14,
     };
     known.map_or(other, |p| p as u8 + 1)

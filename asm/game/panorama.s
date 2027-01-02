@@ -323,6 +323,7 @@ title_start:
     gst r0, weather
     gst r0, dark
     bl pan_start
+    bl keep_read
     mov r0, #0
     bl play_song
     pop {lr}
@@ -408,6 +409,7 @@ title_keys:
     bx lr
 title_pages:
     .word page_start, page_menu, page_over, page_damaged, page_screen
+    .word page_pace
 
 @ r4 = new keys in each page below.
 page_start:
@@ -437,7 +439,7 @@ page_start:
 9:  pop {lr}
     bx lr
 
-@ To the menu, by way of the one question a new player is asked.
+@ To the menu, by way of the two questions a new player is asked.
 settle:
     push {lr}
     mov r0, #0
@@ -452,7 +454,16 @@ settle:
     say ASK_SCREEN
     gset t_speed, 255
     b 9f
-1:  gset page, 1
+1:  gld r0, sv_pace
+    gld r1, sv_carried
+    orrs r0, r0, r1
+    bne 2f
+    gset page, 5
+    gset row, 1
+    say ASK_PACE
+    gset t_speed, 255
+    b 9f
+2:  gset page, 1
     bl title_menu
 9:  pop {lr}
     bx lr
@@ -482,6 +493,24 @@ page_screen:
 9:  pop {lr}
     bx lr
 
+@ By the card or kind. Neither is the lesser way, and the menu can change it.
+page_pace:
+    push {lr}
+    mov r0, #3
+    bl move_row
+    gld r0, row
+    cmp r0, #0
+    moveq r0, #1
+    gst r0, row
+    tst r4, #KEY_A | KEY_START
+    beq 9f
+    gst r0, sv_pace
+    sfx yes
+    bl save_store
+    bl settle
+9:  pop {lr}
+    bx lr
+
 page_menu:
     push {r5, r6, lr}
     tst r4, #KEY_B
@@ -498,10 +527,7 @@ page_menu:
     cmp r0, #0
     blne title_menu
     gld r0, row                 @ which line of the whole menu is this?
-    ldr r1, =d_menu_new
-    gld r2, sv_carried
-    cmp r2, #0
-    addne r1, r1, #8
+    ldr r1, =menu_rows
     ldrb r5, [r1, r0]
     mov r1, #0                  @ change it with left and right
     tst r4, #KEY_RIGHT
@@ -510,6 +536,8 @@ page_menu:
     mvnne r1, #0
     cmp r5, #ROW_SCREEN
     blo 4f
+    cmp r5, #ROW_ON
+    beq 5f
     tst r4, #KEY_A | KEY_START
     movne r1, #1
     cmp r1, #0
@@ -537,6 +565,8 @@ page_menu:
     b 9f
 5:  tst r4, #KEY_A | KEY_START
     beq 9f
+    cmp r5, #ROW_ON
+    beq 75f
     cmp r5, #ROW_OVER
     beq 6f
     bhi 7f
@@ -563,6 +593,18 @@ page_menu:
     bl go_scene
     b 9f
 71: sfx no
+    b 9f
+75: ldr r1, =keep_buf + 8       @ go on with the watch that was put away
+    ldr r0, [r1]
+    gst r0, night_no
+    ldr r0, [r1, #g_open - g_night_no]
+    gst r0, open
+    ldr r0, =resume
+    mov r1, #1
+    str r1, [r0]
+    sfx yes
+    mov r0, #SC_PLAY
+    bl go_scene
 9:  pop {r5, r6, lr}
     bx lr
 
@@ -602,23 +644,39 @@ fn no_or_yes
 9:  pop {lr}
     bx lr
 
-@ r0 = ROW_SCREEN or ROW_FLASH: the other choice, at once and for good.
+@ r0 = ROW_SCREEN, ROW_FLASH or ROW_PACE: the other choice, for good.
 fn change_setting
     push {lr}
     cmp r0, #ROW_SCREEN
     bne 1f
     bl switch_screen
     b 2f
-1:  gld r0, sv_flash
+1:  cmp r0, #ROW_PACE
+    bne 3f
+    gld r0, sv_pace
+    cmp r0, #2
+    moveq r0, #1
+    movne r0, #2
+    gst r0, sv_pace
+    b 2f
+3:  gld r0, sv_flash
     eor r0, r0, #1
     gst r0, sv_flash
 2:  bl save_store
     pop {lr}
     bx lr
 
-@ r0 = ROW_SCREEN or ROW_FLASH. Returns r0 = the message that shows it.
+@ r0 = ROW_SCREEN, ROW_FLASH or ROW_PACE. Returns r0 = the message that shows
+@ it.
 fn setting_line
-    cmp r0, #ROW_SCREEN
+    cmp r0, #ROW_PACE
+    bne 1f
+    gld r1, sv_pace
+    ldr r0, =M_PACE
+    cmp r1, #2
+    addeq r0, r0, #1
+    bx lr
+1:      cmp r0, #ROW_SCREEN
     ldrne r0, =M_FLASH
     ldrne r1, [r11, #g_sv_flash]
     ldreq r0, =M_SCREEN1 - 1
@@ -631,10 +689,36 @@ fn setting_line
 .equ ROW_OPEN, 2
 .equ ROW_SCREEN, 3
 .equ ROW_FLASH, 4
-d_menu_new:                     @ lines before anybody has been carried, and after
-    .byte 0, 3, 4, 0, 0, 0, 0, 0
-    .byte 0, 2, 3, 4, 1, 0, 0, 0
-    .balign 4
+.equ ROW_PACE, 5
+.equ ROW_ON, 6
+
+@ Which lines the menu has today. Returns r0 = how many, in menu_rows.
+menu_build:
+    push {r4, lr}
+    ldr r1, =menu_rows
+    mov r4, r1
+    gld r2, sv_carried
+    gld r0, kept
+    cmp r0, #0
+    movne r0, #ROW_ON
+    strbne r0, [r1], #1
+    mov r0, #ROW_WATCH
+    strb r0, [r1], #1
+    cmp r2, #0
+    movne r0, #ROW_OPEN
+    strbne r0, [r1], #1
+    mov r0, #ROW_PACE
+    strb r0, [r1], #1
+    mov r0, #ROW_SCREEN
+    strb r0, [r1], #1
+    mov r0, #ROW_FLASH
+    strb r0, [r1], #1
+    cmp r2, #0
+    movne r0, #ROW_OVER
+    strbne r0, [r1], #1
+    sub r0, r1, r4
+    pop {r4, lr}
+    bx lr
 
 title_menu:
     push {r4-r6, lr}
@@ -657,15 +741,20 @@ title_menu:
     setarg 2, r0
     gld r0, sv_best
     setarg 3, r0
+    ldr r0, =keep_buf + 8 + g_now - g_night_no
+    ldr r0, [r0]
+    setarg 4, r0
     gld r4, sv_carried
-    cmp r4, #0
-    ldr r5, =d_menu_new
-    addne r5, r5, #8
-    moveq r6, #3
-    movne r6, #5
+    bl menu_build
+    mov r6, r0
+    push {r0}
+    ldr r5, =menu_rows
     add r3, r11, #g_list & 0xff
     add r3, r3, #g_list & 0xff00
 1:  ldrb r0, [r5], #1
+    cmp r0, #ROW_ON
+    ldreq r0, =M_RESUME
+    beq 3f
     cmp r0, #ROW_SCREEN
     blo 2f
     push {r3}
@@ -683,13 +772,15 @@ title_menu:
 4:  gld r0, sv_done
     cmp r0, #0
     ldreq r0, =M_OPEN_SHUT
+    beq 3f
+    gld r0, sv_best             @ no card yet, so none to boast of
+    cmp r0, #0
+    ldreq r0, =M_OPEN_FIRST
     ldrne r0, =M_OPEN_MENU
 3:  str r0, [r3], #4
     subs r6, r6, #1
     bne 1b
-    cmp r4, #0
-    moveq r0, #3
-    movne r0, #5
+    pop {r0}
     bl show_menu
     pop {r4-r6, lr}
     bx lr
@@ -816,7 +907,25 @@ brief_step:
     cmp r0, #0
     beq 9f
     gld r1, page
-    gld r2, night
+    gld r2, sv_fate             @ how it went on, for the two of the spring tide
+    gld r0, open
+    cmp r0, #0
+    gldeq r0, night_no
+    cmpeq r0, #SPRING_NIGHT + 1
+    movne r2, #0
+    cmp r2, #0
+    beq 1f
+    cmp r1, #1
+    bhi 11f
+    ldrlo r0, =M_FATE_LUND - 1
+    andlo r2, r2, #15
+    ldreq r0, =M_FATE_BRANDT - 1
+    moveq r2, r2, lsr #4
+    add r0, r0, r2
+    add r1, r1, #1
+    b 12f
+11: sub r1, r1, #2
+1:  gld r2, night
     ldr r3, =1448
     ldrh r0, [r2, r3]
     cmp r1, r0
@@ -824,8 +933,9 @@ brief_step:
     sub r3, r3, #2
     ldrh r0, [r2, r3]
     add r0, r0, r1
+    gld r1, page
     add r1, r1, #1
-    gst r1, page
+12: gst r1, page
     gset face, 1
     bl speak
     sfx tick
@@ -875,6 +985,10 @@ result_start:
     subs r2, r2, #1
     bne 1b
     gst r5, leg                 @ stars earned tonight
+    bl keep_clear
+    mov r0, #0
+    gst r0, card
+    bl count_tries
     bl remember_home
     gld r0, sv_carried
     gld r1, landed
@@ -905,16 +1019,12 @@ result_start:
     ldr r3, [r2, r0, lsl #2]
     cmp r5, r3
     strhi r5, [r2, r0, lsl #2]
-    gld r2, sv_night
-    cmp r0, r2
-    addeq r2, r2, #1
-    streq r2, [r11, #g_sv_night]
-    cmp r2, #NIGHTS
-    movhs r2, #1
-    strhs r2, [r11, #g_sv_done]
+    bl pass_night
+    mov r1, #0
 4:
-5:  gld r0, landed              @ no grin over somebody left behind
-    gld r2, nreq
+5:  bl who_called               @ no grin over somebody left behind
+    mov r2, r0
+    gld r0, landed
     cmp r0, r2
     movne r0, #1
     moveq r0, #5
@@ -928,28 +1038,90 @@ result_start:
     pop {r4, r5, lr}
     bx lr
 
-@ How tonight went for person r4, state r5, number r6, if they are somebody from
-@ open water. Whoever never called has nothing new to remember.
+@ The night is behind us: the next one is open.
+pass_night:
+    gld r0, night_no
+    gld r2, sv_night
+    cmp r0, r2
+    addeq r2, r2, #1
+    gsteq r2, sv_night
+    cmp r2, #NIGHTS
+    movhs r2, #1
+    strhs r2, [r11, #g_sv_done]
+    bx lr
+
+@ How often in a row this night has ended without a star. r5 = stars.
+count_tries:
+    gld r0, open
+    cmp r0, #0
+    bxne lr
+    gld r1, sv_tries
+    gld r0, night_no
+    cmp r0, r1, lsr #4
+    movne r1, r0, lsl #4
+    cmp r5, #0
+    movne r1, #0
+    bne 1f
+    and r0, r1, #15
+    cmp r0, #15
+    addlo r1, r1, #1
+1:  gst r1, sv_tries
+    bx lr
+
+@ How tonight went for person r6, whose state is r5. Returns r0, and 0 if they
+@ never called.
+how_it_went:
+    ldr r0, [r5]
+    cmp r0, #0
+    bxeq lr
+    cmp r0, #LANDED
+    movne r0, #LEFT
+    bxne lr
+    mov r2, #1
+    gld r0, tardy
+    tst r0, r2, lsl r6
+    movne r0, #TARDY
+    bxne lr
+    gld r0, second
+    tst r0, r2, lsl r6
+    movne r0, #NEAR
+    moveq r0, #IN_TIME
+    bx lr
+
+@ Remember tonight for person r4, state r5, number r6, if they are somebody from
+@ open water or one of the two of the spring tide. Whoever never called has
+@ nothing new to remember.
 remember_trip:
+    push {r8, lr}
+    bl how_it_went
+    movs r8, r0
+    beq 9f
+    gld r0, open
+    cmp r0, #0
+    gldeq r0, night_no
+    cmpeq r0, #SPRING_NIGHT
+    bne 1f
+    gld r0, sv_fate
+    cmp r6, #LUND
+    biceq r0, r0, #15
+    orreq r0, r0, r8
+    cmp r6, #BRANDT
+    biceq r0, r0, #0xf0
+    orreq r0, r0, r8, lsl #4
+    gst r0, sv_fate
+1:  mov r1, r4
+    bl trip_kept
+    cmp r0, #0
+    beq 9f
     ldrb r0, [r4, #4]
-    movs r0, r0, lsr #1
-    bxeq lr
-    sub r0, r0, #1
-    mov r0, r0, lsl #1
-    ldr r1, [r5]
-    cmp r1, #0
-    bxeq lr
-    cmp r1, #LANDED
-    mov r1, #LEFT
-    gldeq r2, tardy
-    moveq r2, r2, lsr r6
-    andeq r2, r2, #1
-    addeq r1, r2, #IN_TIME      @ or TARDY, one more
-    gld r2, sv_past
-    mov r3, #3
-    bic r2, r2, r3, lsl r0
-    orr r2, r2, r1, lsl r0
-    gst r2, sv_past
+    tst r0, #0x80
+    orrne r8, r8, #ODD
+    ldr r0, [r1]
+    mov r2, #15
+    bic r0, r0, r2, lsl r3
+    orr r0, r0, r8, lsl r3
+    str r0, [r1]
+9:  pop {r8, lr}
     bx lr
 
 @ Keep who got ashore tonight. Their windows light up while the card is read.
@@ -984,6 +1156,19 @@ remember_home:
     pop {r4-r7, lr}
     bx lr
 
+@ Returns r0 = how many people called tonight. On the rota that is everybody.
+who_called:
+    push {r4-r6, lr}
+    mov r3, #0
+    each_request
+1:  ldr r0, [r5]
+    cmp r0, #0
+    addne r3, r3, #1
+    next_request 1b
+    mov r0, r3
+    pop {r4-r6, lr}
+    bx lr
+
 @ Write the card from what happened tonight. r1 = a line to end on, or 0 to
 @ choose one. r5 = stars.
 card_text:
@@ -991,7 +1176,7 @@ card_text:
     mov r8, r1
     gld r0, landed
     setarg 0, r0
-    gld r0, nreq
+    bl who_called
     setarg 1, r0
     gld r0, points
     setarg 2, r0
@@ -1000,7 +1185,7 @@ card_text:
     cmp r5, #3                  @ say how far off the next star is
     blo 10f
     gld r0, landed              @ a word of praise, if nobody was left
-    gld r2, nreq
+    ldr r2, [r11, #g_arg + 4]
     cmp r0, r2
     ldr r0, =M_CARD
     addeq r0, r0, #1
@@ -1018,7 +1203,7 @@ card_text:
     movne r0, r8
     bne 8f
     gld r0, landed
-    gld r2, nreq
+    ldr r2, [r11, #g_arg + 4]
     cmp r0, r2
     bne 1f
     gld r4, night
@@ -1032,6 +1217,7 @@ card_text:
     each_request
 2:  ldr r0, [r5]
     cmp r0, #LANDED
+    cmpne r0, #0                @ they never called
     beq 3f
     cmp r8, #2
     bhs 3f
@@ -1045,8 +1231,8 @@ card_text:
     str r0, [r3, r8, lsl #2]
     add r8, r8, #1
 3:  next_request 2b
+    bl who_called
     pop {r1}
-    gld r0, nreq
     gld r2, landed
     sub r0, r0, r2
     subs r0, r0, #2
@@ -1069,9 +1255,58 @@ say_again:
     ldrh r0, [r0, r2]
     b speak
 
+.equ LAST_WORD, 20              @ pages after the card. Below: who comes next
+.equ WHAT_NOW, 21
+
+@ May the player go on to the next night without a star? After two tries, or at
+@ the kind pace. Returns r0 = 1 if so.
+way_on:
+    gld r0, sv_pace
+    cmp r0, #2
+    gldne r0, sv_tries
+    andne r0, r0, #15
+    cmp r0, #2
+    movhs r0, #1
+    movlo r0, #0
+    bx lr
+
+@ A word about the next one who did not get there, three at most. Returns r0 = 0
+@ if there is nothing left to say.
+one_left:
+    push {r6, lr}
+    gld r6, page
+1:  gld r0, nreq
+    gld r1, card
+    cmp r6, r0
+    cmplo r1, #3
+    movhs r0, #0
+    bhs 9f
+    add r1, r11, #g_seats
+    ldr r0, [r1, r6, lsl #2]
+    add r6, r6, #1
+    cmp r0, #LANDED
+    beq 1b
+    sub r0, r6, #1
+    mov r3, #LEFT
+    bl echo_of
+    cmp r0, #0
+    beq 1b
+    gst r6, page
+    gset face, 1
+    bl speak
+    gld r0, card
+    add r0, r0, #1
+    gst r0, card
+    mov r0, #1
+9:  pop {r6, lr}
+    bx lr
+
 result_step:
     push {r4-r6, lr}
-    mov r0, #1
+    gld r0, page                @ the choice has a pointer
+    cmp r0, #WHAT_NOW
+    moveq r0, #2
+    movne r0, #1
     bl panel_sprites
     gld r0, timer
     add r0, r0, #1
@@ -1121,30 +1356,58 @@ result_step:
     gld r0, fade_dir
     cmp r0, #0
     bne 9f
+    gld r0, page
+    cmp r0, #WHAT_NOW
+    beq 6f
     bl answered
     cmp r0, #0
     beq 9f
     sfx yes
-    gld r0, leg                 @ no star: hear what she makes of it first
-    gld r1, page
-    orrs r0, r0, r1
-    bne 7f
-    gld r0, landed
-    gld r1, nreq
-    cmp r0, r1
-    beq 7f
-    gset page, 1
-    bl say_again
-    b 9f
-7:  gld r0, open
+    gld r0, open
     cmp r0, #0
     movne r0, #SC_TITLE
     bne 8f
-    gld r5, leg
-    cmp r5, #0
-    moveq r0, #SC_PLAY          @ not enough: the same night again
+    bl one_left                 @ first a word about whoever did not get there
+    cmp r0, #0
+    bne 9f
+    gld r0, leg
+    cmp r0, #0
+    bne 7f
+    gld r0, page                @ no star: what she makes of it, and then ask
+    gld r1, landed
+    gld r2, nreq
+    cmp r0, #LAST_WORD
+    cmplo r1, r2
+    bhs 5f
+    gset page, LAST_WORD
+    bl say_again
+    b 9f
+5:  gset page, WHAT_NOW
+    gset row, 1
+    mov r0, #0
+    gst r0, face
+    gst r0, top
+    bl way_on
+    cmp r0, #0
+    ldreq r0, =M_AFTER
+    ldrne r0, =M_AFTER_ON
+    bl speak
+    gset t_speed, 255
+    b 9f
+6:  gld r4, new
+    bl no_or_yes
+    cmp r0, #0
+    beq 9f
+    cmp r0, #2
+    movne r0, #SC_PLAY          @ the same night again
+    bne 8f
+    bl way_on
+    cmp r0, #0
+    moveq r0, #SC_TITLE
     beq 8f
-    gld r0, night_no
+    bl pass_night
+    bl save_store
+7:  gld r0, night_no
     add r0, r0, #1
     cmp r0, #NIGHTS
     movhs r0, #SC_ENDING
@@ -1230,16 +1493,17 @@ ending_page:
     cmp r4, #3
     movhs r1, #5
     movlo r1, #1
-    cmp r4, #4
+    cmp r4, #5
     moveq r1, #0
     gst r1, face
     bl speak
     pop {r4, lr}
     bx lr
 
-.equ END_PAGES, 7
+.equ END_PAGES, 8
+.equ BABY_PAGE, 3
 ending_lines:
-    .word M_END1, 1, M_END3, 0, M_CREDIT, M_CREDIT1, M_CREDIT2
+    .word M_END1, 1, M_END3, M_BABY, 0, M_CREDIT, M_CREDIT1, M_CREDIT2
 
 ending_step:
     push {r4, r5, lr}
@@ -1301,6 +1565,10 @@ ending_step:
     sfx tick
     gld r0, page
     add r0, r0, #1
+    cmp r0, #BABY_PAGE          @ an old log does not know about her
+    gldeq r1, sv_fate
+    cmpeq r1, #0
+    moveq r0, #BABY_PAGE + 1
     gst r0, page
     cmp r0, #END_PAGES
     bhs 4f
@@ -1316,4 +1584,5 @@ ending_step:
 .balign 4
 sky_now:    .space 324
 ending_all: .space 4
+menu_rows:  .space 8            @ which line of the title menu each row is
 .text

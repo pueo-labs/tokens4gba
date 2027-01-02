@@ -470,6 +470,7 @@ draw_marks:
     cmp r1, #EDGE_LOW
     movgt r12, #2
     movgt r1, #EDGE_LOW
+    addgt r0, r0, #34           @ beside the fort, not over it
     cmp r12, #0
     beq 31f
     push {r0, r1}
@@ -492,7 +493,8 @@ draw_marks:
     subeq r1, r1, #1
     ldrb r3, [r5, #2]
     mov r3, r3, lsl #2
-    ldrh r2, [r5, #8]           @ red edge when time is short
+    rsb r2, r7, #10             @ red edge when time is short
+    due_of r2, r2
     gld r12, now
     sub r2, r2, r12
     cmp r2, #30
@@ -801,7 +803,7 @@ draw_people:
     mla r7, r3, r2, r7
     gld r0, frame               @ a wave now and then, and often when it is late
     add r0, r0, r6, lsl #5
-    ldrh r2, [r5, #8]
+    due_of r2, r6
     gld r3, now
     sub r2, r2, r3
     cmp r2, #30

@@ -16,7 +16,7 @@ fn tell
 
 @ Start the night whose table is in g_night.
 fn harbor_reset
-    push {r4, lr}
+    push {r4-r7, lr}
     add r0, r11, #g_sub
     mov r1, #((g_ev_out - g_sub) / 4 + 1)
     mov r2, #0
@@ -30,6 +30,19 @@ fn harbor_reset
     gld r0, night
     ldrb r0, [r0, #0x5a0]
     gst r0, nreq
+    gld r0, sv_pace
+    cmp r0, #2
+    moveq r7, #KINDLY
+    movne r7, #0
+    each_request
+2:  ldrh r0, [r4, #8]
+    add r0, r0, r7
+    ldr r1, =MINUTES - 1
+    cmp r0, r1
+    movhi r0, r1
+    add r1, r11, r6, lsl #2
+    str r0, [r1, #g_dues]
+    next_request 2b
     gset docked, 1              @ she begins the night at Town Quay
     gld r0, night
     ldrb r0, [r0, #TABLE * 2]
@@ -39,7 +52,7 @@ fn harbor_reset
     bl come_aboard
     bl lamp_lit
     gst r0, lit
-    pop {r4, lr}
+    pop {r4-r7, lr}
     bx lr
 
 no_order:
@@ -57,6 +70,9 @@ fn harbor_cancel
 @ Passengers whose time has come start to wait. When nobody is aboard or
 @ waiting, the next one comes early.
 call_out:
+    gld r0, open
+    cmp r0, #0
+    bne call_open
     push {r4-r8, lr}
     mov r7, #0                  @ somebody is aboard or waiting
     mvn r8, #0                  @ the next to come: minute and number
@@ -148,6 +164,129 @@ come_aboard:
     pop {r4-r8, lr}
     bx lr
 
+@ In open water the next one calls as soon as fewer than two are waiting or
+@ aboard, and nobody calls who could not be there in time from where she is now.
+@ She is asked about three of them each minute.
+call_open:
+    push {r4-r10, lr}
+    mov r7, #0                  @ waiting or aboard
+    mov r10, #0                 @ aboard
+    each_request
+1:  ldr r0, [r5]
+    cmp r0, #ABOARD
+    addeq r10, r10, #1
+    cmpne r0, #WAITING
+    addeq r7, r7, #1
+    next_request 1b
+    mov r8, #3                  @ how many more she looks at
+    each_request
+2:  ldr r0, [r5]
+    cmp r0, #0
+    bne 4f
+    cmp r7, #2
+    blo 3f
+    ldrh r0, [r4, #6]
+    gld r1, now
+    cmp r0, r1
+    bhi 5f
+3:  cmp r7, #CROWD
+    bhs 5f
+    cmp r10, #2
+    beq 5f
+    subs r8, r8, #1
+    bmi 5f
+    bl can_meet
+    cmp r0, #0
+    beq 4f
+    add r1, r11, r6, lsl #2
+    str r0, [r1, #g_dues]
+    mov r0, r6
+    bl calls
+    add r7, r7, #1
+4:  next_request 2b
+5:  cmp r7, #0
+    movne r0, #0
+    gstne r0, quiet
+    bne 9f
+    gld r0, quiet
+    add r0, r0, #1
+    gst r0, quiet
+    cmp r0, #MUSING
+    mov r0, #EV_MUSES
+    bleq tell
+9:  pop {r4-r10, lr}
+    bx lr
+
+@ Will a ship have berth r0 at minute r1, by the book? Returns r1, or -1 if so,
+@ or if the watch is over by then.
+booked:
+    ldr r2, =MINUTES
+    cmp r1, r2
+    mvnhs r1, #0
+    bxhs lr
+    gld r2, night
+    add r2, r2, #TABLE * 2
+    ldrb r2, [r2, r1]
+    mov r3, #1
+    tst r2, r3, lsl r0
+    mvnne r1, #0
+    bx lr
+
+@ When could person r6, who has not called yet, be ashore if she went for them
+@ now? r4 = request, r5 = their state. Returns r0 = when they will say they are
+@ due, or 0 if she could not do it.
+can_meet:
+    push {r7, r8, lr}
+    gld r0, left
+    gld r1, now
+    add r1, r1, r0
+    cmp r0, #0
+    gldeq r0, node
+    gldne r0, next
+    mov r2, #WAITING
+    str r2, [r5]
+    ldrb r2, [r4]
+    cmp r0, r2
+    beq 2f
+    bl crew_check
+    ldrb r0, [r4]
+    bl booked
+2:  mov r8, r1                  @ with them, or -1
+    mov r0, #ABOARD
+    str r0, [r5]
+    cmn r8, #1
+    beq 1f
+    ldrb r0, [r4]
+    mov r1, r8
+    ldrb r2, [r4, #1]
+    bl crew_check
+    ldrb r0, [r4, #1]
+    bl booked
+1:  mov r8, r1                  @ ashore, or -1
+    mov r0, #0
+    str r0, [r5]
+    ldr r1, =MINUTES - IN_HAND / 2
+    cmp r8, r1
+    bhs 9f
+    ldrb r7, [r4, #1]
+    mov r0, r8
+    bl crew_lands
+    cmp r0, #0
+    movne r0, #0
+    bne 9f
+    add r8, r8, #IN_HAND
+    gld r0, sv_pace
+    cmp r0, #2
+    addeq r8, r8, #KINDLY
+    due_of r0, r6
+    cmp r0, r8
+    movlo r0, r8
+    ldr r1, =MINUTES - 5
+    cmp r0, r1
+    movhi r0, r1
+9:  pop {r7, r8, lr}
+    bx lr
+
 @ Person r6 boards if they wait here and there is a seat. r4 = request, r5 =
 @ their state, r7 = seats.
 take_seat:
@@ -199,7 +338,7 @@ go_ashore:
     cmpne r0, r7
     moveq r8, #3                @ where they asked to go, or a turn foreseen
     movne r8, #2                @ near enough
-    ldrh r0, [r4, #8]
+    due_of r0, r6
     gld r1, now
     cmp r1, r0
     bls 1f
@@ -207,7 +346,15 @@ go_ashore:
     gld r0, tardy
     orr r0, r0, r8, lsl r6
     gst r0, tardy
-1:
+1:  ldrb r0, [r4, #1]           @ another berth than their own?
+    cmp r0, r7
+    cmpne r8, #1
+    beq 2f
+    gld r0, second
+    mov r1, #1
+    orr r0, r0, r1, lsl r6
+    gst r0, second
+2:
     mov r0, #LANDED
     str r0, [r5]
     gld r0, points
@@ -653,7 +800,8 @@ fn harbor_tick
     pop {r4, lr}
     bx lr
 
-@ The watch ends at one, or when everybody is ashore.
+@ The watch ends at one, or when everybody is ashore, or in open water when
+@ nobody else is going to call.
 is_over:
     gld r0, now
     mov r1, #1
@@ -664,6 +812,11 @@ is_over:
     gld r2, nreq
     cmp r0, r2
     movlo r1, #0
+    gld r0, open
+    cmp r0, #0
+    gldne r0, quiet
+    cmp r0, #LULL
+    movhs r1, #1
 5:  gst r1, over
     bx lr
 .ltorg

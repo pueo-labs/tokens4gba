@@ -7,12 +7,13 @@
 mod support;
 
 use ferry::emu::{self, Core, Picture};
+use ferry::game::echo::ECHOES;
 use ferry::game::layout::{MODES, SCENES, index, offset};
 use ferry::game::nights::{Act, Shift, campaign as nights, open_water, replay, solve};
 use ferry::game::robot::{Player, campaign, field, tap};
 use ferry::game::rules::*;
 use ferry::game::save::{COPY, Save};
-use ferry::game::says::{Mate, Speech, remember};
+use ferry::game::says::{Mate, Past, Speech, remember};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -175,8 +176,8 @@ fn a_wrong_chart_is_caught(t: &Table) {
 
 fn an_open_water_shift(t: &Table) {
     let mut save = Save::at_night(8);
-    let past = 0x6db6_db6d;
-    save.set("sv_past", past);
+    let past = [0x1234_9abc, 0x0c41_2390];
+    save.set_past(past);
     let mut p = Player {
         core: t.menu(Some(&save.image())),
         watch: Box::new(|_| {}),
@@ -195,7 +196,7 @@ fn an_open_water_shift(t: &Table) {
     let after = Save::read(&p.core.save()).expect("a saved log");
     assert_eq!(after.get("sv_open"), 1, "the next shift is up");
     assert_eq!(after.get("sv_best"), u32::from(end.points));
-    assert_eq!(after.get("sv_past"), remember(past, &end), "who got where");
+    assert_eq!(after.past(), remember(past, &end), "who got where");
     let left = end.seats.iter().filter(|s| **s != Seat::Done).count();
     assert!(left > 0 && end.points > 0);
     assert!(after.get("sv_turn") > save.get("sv_turn"));
@@ -229,9 +230,9 @@ fn a_torn_save_costs_one_night_at_most(t: &Table) {
     assert_eq!(field(&t.menu(Some(&ram)), "sv_night"), 3);
 
     // The power went half way through writing the newer copy.
-    for cut in [4, 40, 100, 195, 199] {
+    for cut in [4, 40, 100, 211, 215] {
         let mut torn = ram.clone();
-        torn[COPY + cut..COPY + 200].fill(0xff);
+        torn[COPY + cut..COPY + 216].fill(0xff);
         let c = t.menu(Some(&torn));
         assert_eq!(field(&c, "sv_night"), 2, "cut at {cut}");
         assert_eq!(field(&c, "page"), 3, "the player is told");
@@ -482,16 +483,43 @@ fn a_menu_opens_over_a_box_and_gives_it_back(t: &Table) {
 }
 
 /// Whoever is picked from the list is on the card, on the order and in the seat.
-/// Three wait at Salt Halt in the first shift, and there is one seat.
+/// The test looks for a shift and a minute with more people at one berth than she
+/// has seats for, if she only lies at the quay and listens.
 fn a_pick_from_the_list_is_kept(t: &Table) {
-    let shift = &open_water()[0];
+    let shifts = open_water();
+    let crowd = |n: usize| {
+        let mut h = Harbor::new(&shifts[n].night);
+        while h.asks == 0 && !h.over() && h.tick() {
+            let free = SEATS - h.all(Seat::Aboard).count();
+            for place in 1..PLACES as u8 {
+                let there = h.all(Seat::Waiting).filter(|(_, r)| r.from == place);
+                let there: BTreeSet<usize> = there.map(|(i, _)| i as usize).collect();
+                // And whoever is aboard has no reason to get off there.
+                let off = |r: &Request| SERVES[place as usize] >> r.need & 1 != 0;
+                let stays = !h.all(Seat::Aboard).any(|(_, r)| off(r));
+                if free == 1 && there.len() > 1 && stays {
+                    return Some((n, h.now, place, there));
+                }
+            }
+        }
+        None
+    };
+    let (n, now, place, there) = (0..shifts.len()).find_map(crowd).expect("a crowd");
+    println!(
+        "  shift {}, minute {now}, {} at one berth",
+        n + 1,
+        there.len()
+    );
+    let shift = &shifts[n];
     let seat = |c: &Core, i: usize| c.word(offset("seats") + 4 * i);
     let mut fetched = BTreeSet::new();
     for row in 0..5 {
-        let mut c = t.menu(Some(&Save::at_night(8).image()));
+        let mut save = Save::at_night(8);
+        save.set("sv_open", n as u32);
+        let mut c = t.menu(Some(&save.image()));
         tap(&mut c, emu::DOWN);
         into_play(&mut c);
-        while field(&c, "now") < 170 {
+        while field(&c, "now") < now.into() {
             hear(&mut c);
             c.frame(emu::R);
         }
@@ -504,31 +532,31 @@ fn a_pick_from_the_list_is_kept(t: &Table) {
         idle(&mut c, 20);
         let who = field(&c, "pick") as usize - 1;
         let fare = &shift.fares[who];
-        assert!(panel(&c).starts_with(&fare.name), "{}", panel(&c));
-        if fare.request.from != HALT {
+        let card = panel(&c).to_lowercase();
+        assert!(card.starts_with(&fare.name.to_lowercase()), "{card}");
+        if !there.contains(&who) {
             continue;
         }
         tap(&mut c, emu::A);
         assert_eq!(field(&c, "a_serve") as usize, who, "{}", fare.name);
         for _ in 0..40 {
-            if field(&c, "dest") == u32::from(HALT) {
+            if field(&c, "dest") == u32::from(place) {
                 break;
             }
             tap(&mut c, emu::A);
             idle(&mut c, 20);
         }
-        while field(&c, "dest") == u32::from(HALT) {
+        while field(&c, "dest") == u32::from(place) {
             hear(&mut c);
             c.frame(emu::R);
         }
         assert_eq!(seat(&c, who), 2, "{} is aboard", fare.name);
-        for (i, other) in shift.fares.iter().enumerate() {
-            let there = other.request.from == HALT && other.request.appears < 170;
-            assert!(!there || i == who || seat(&c, i) == 1, "{}", other.name);
+        for i in there.iter().filter(|i| **i != who) {
+            assert_eq!(seat(&c, *i), 1, "{}", shift.fares[*i].name);
         }
         fetched.insert(who);
     }
-    assert_eq!(fetched.len(), 3, "{fetched:?}");
+    assert_eq!(fetched, there);
 }
 
 /// Bytes in one night's table.
@@ -557,7 +585,7 @@ fn plain(s: &str) -> String {
 fn careless<'a>(
     s: &'a Shift,
     busy: bool,
-    past: u32,
+    past: Past,
     d: &mut Dice,
 ) -> (Vec<(u16, Act)>, Vec<String>, Harbor<'a>) {
     let mut h = Harbor::new(&s.night);
@@ -647,12 +675,16 @@ fn every_claim_on_the_radio_is_true(t: &Table) {
     for (n, s) in all.iter().enumerate() {
         for round in 0..3 {
             // In open water, each round brings other memories.
-            let past = [0, 0x5555_5555, 0xe4e4_e4e4][round] * u32::from(n >= 8);
+            let past = match round {
+                1 if n >= 8 => [0x1111_1111; 2],
+                2 if n >= 8 => [0x9ab4_c321, 0x234c_ba91],
+                _ => [0; 2],
+            };
             let (orders, want, h) = careless(s, round > 0, past, &mut d);
             // What is heard.
             let mut save = Save::at_night(n.min(8) as u32);
             save.set("sv_open", n.saturating_sub(8) as u32);
-            save.set("sv_past", past);
+            save.set_past(past);
             let heard = RefCell::new(Vec::<(u32, String)>::new());
             // A question is there all at once, so look for a new end as well.
             let (mut done, mut end) = (true, 0);
@@ -689,9 +721,14 @@ fn every_claim_on_the_radio_is_true(t: &Table) {
                 p.step(0);
             }
             let stars = field(&p.core, "leg") as usize;
-            p.tap(emu::A);
-            for _ in 0..200 {
-                p.step(0);
+            // Read on for as long as there is something to read.
+            for _ in 0..5 {
+                if field(&p.core, "scene") == scene("RESULT") && field(&p.core, "page") < 21 {
+                    p.tap(emu::A);
+                }
+                for _ in 0..200 {
+                    p.step(0);
+                }
             }
             drop(p);
             let heard = heard.into_inner();
@@ -714,10 +751,11 @@ fn every_claim_on_the_radio_is_true(t: &Table) {
                 .fares
                 .iter()
                 .zip(&h.seats)
-                .filter(|(_, seat)| **seat != Seat::Done)
+                .filter(|(_, seat)| matches!(**seat, Seat::Waiting | Seat::Aboard))
                 .map(|(f, _)| f.name.as_str())
                 .collect();
-            let total = s.fares.len();
+            // In open water, only those who called.
+            let total = h.seats.iter().filter(|s| **s != Seat::Unseen).count();
             assert!(
                 card.contains(&format!("{} of {total} landed.", total - left.len())),
                 "{card}"
@@ -739,10 +777,22 @@ fn every_claim_on_the_radio_is_true(t: &Table) {
                 assert_eq!(card.contains("did not get there"), !all_home, "{card}");
                 assert_eq!(card.ends_with(&s.won.to_lowercase()), all_home && stars > 0);
             }
-            if stars == 0 && !all_home && n < 8 {
-                let after = &heard[split + 1].1;
-                let line = if h.relit { s.lost_lit } else { s.lost };
-                assert_eq!(after, line);
+            if n < 8 {
+                // A word for three of those who were left, and with no star
+                // what she makes of it, and a choice.
+                let mut after: Vec<&str> = (0..total)
+                    .filter(|i| h.seats[*i] != Seat::Done)
+                    .filter_map(|i| ECHOES.get(usize::from(s.fares[i].request.echo)))
+                    .map(|e| e.words[3])
+                    .take(3)
+                    .collect();
+                if stars == 0 && !all_home {
+                    after.push(if h.relit { s.lost_lit } else { s.lost });
+                }
+                let got: Vec<&str> = heard[split + 1..].iter().map(|h| h.1.as_str()).collect();
+                assert_eq!(got.len(), after.len() + usize::from(stars == 0), "{got:?}");
+                assert_eq!(got[..after.len()], after);
+                assert!(stars > 0 || got[after.len()].starts_with("What now, Dispatch?"));
             }
             endings[stars] += 1;
         }
@@ -758,6 +808,10 @@ fn the_screen_setting_is_asked_once_and_kept(t: &Table) {
     tap(&mut c, emu::DOWN);
     tap(&mut c, emu::A);
     idle(&mut c, 20);
+    assert_eq!(field(&c, "page"), 5, "and what they came for");
+    tap(&mut c, emu::A);
+    idle(&mut c, 20);
+    assert_eq!(field(&c, "sv_pace"), 1);
     assert_eq!((field(&c, "page"), field(&c, "sv_screen")), (1, 2));
     let ram = c.save();
     drop(c);
@@ -858,7 +912,10 @@ fn a_log_from_the_first_version_still_opens(t: &Table) {
         old.set_word(6 + i, stars);
     }
     old.set("sv_carried", 19);
-    let [second, first] = old.old_images();
+    let [third, second, first] = old.old_images();
+    let c = t.menu(Some(&third));
+    assert_eq!((field(&c, "page"), field(&c, "sv_night")), (1, 4));
+    drop(c);
     let c = t.menu(Some(&second));
     assert_eq!((field(&c, "page"), field(&c, "sv_night")), (1, 4));
     assert_eq!(field(&c, "sv_past"), 0);
@@ -942,10 +999,169 @@ fn the_light_sweeps_the_harbor(t: &Table) {
     assert!(angles.len() > 30 && widest > 1500);
 }
 
+/// The harbor as the state has it, but for the menu it was put away from.
+fn harbor_words(c: &Core) -> Vec<(&'static str, u32)> {
+    [
+        "night_no", "open", "now", "sub", "node", "next", "left", "leg", "o_place", "o_serve",
+        "o_unless", "dest", "hold", "eta", "relit", "points", "landed", "ships", "docked", "asks",
+        "turned", "tardy", "second", "wary", "quiet", "ev_in", "ev_out", "log_n", "cursor",
+    ]
+    .into_iter()
+    .map(|n| (n, field(c, n)))
+    .chain((0..40).map(|i| ("seats, dues and so on", c.word(offset("seats") + i * 4))))
+    .collect()
+}
+
+/// From the pause menu to the title.
+fn leave(c: &mut Core) {
+    tap(c, emu::START);
+    tap(c, emu::DOWN);
+    tap(c, emu::DOWN);
+    assert_eq!(field(c, "mode"), mode("PAUSE"));
+    tap(c, emu::A);
+    idle(c, 120);
+    assert_eq!(field(c, "scene"), scene("TITLE"));
+}
+
+/// A watch that is left, or cut off by the power, goes on where it stopped.
+fn a_watch_put_away_goes_on(t: &Table) {
+    let mut c = t.menu(Some(&Save::at_night(0).image()));
+    assert_eq!(field(&c, "kept"), 0);
+    into_play(&mut c);
+    send(&mut c, FORT.into());
+    // The power goes just after she sets off.
+    let cut = c.save();
+    idle(&mut c, 130);
+    // Left with an order slip open.
+    tap(&mut c, emu::A);
+    assert_eq!(field(&c, "mode"), mode("SLIP"));
+    let (was, slip) = (harbor_words(&c), panel(&c));
+    leave(&mut c);
+    tap(&mut c, emu::START);
+    idle(&mut c, 30);
+    assert!(panel(&c).contains("Back to the watch"), "{}", panel(&c));
+    let ram = c.save();
+    drop(c);
+
+    let resume = |ram: &[u8]| {
+        let mut c = t.menu(Some(ram));
+        assert_eq!(field(&c, "kept"), 1);
+        tap(&mut c, emu::A);
+        idle(&mut c, 70);
+        assert_eq!(field(&c, "scene"), scene("PLAY"));
+        c
+    };
+    let mut c = resume(&ram);
+    assert_eq!(field(&c, "mode"), mode("SLIP"));
+    assert_eq!((harbor_words(&c), panel(&c)), (was, slip));
+    tap(&mut c, emu::B);
+    for _ in 0..6000 {
+        if field(&c, "seats") == 3 {
+            break;
+        }
+        hear(&mut c);
+        c.frame(emu::R);
+    }
+    assert_eq!(field(&c, "seats"), 3, "Mrs Oake gets home after all");
+    assert_eq!(field(&c, "late"), 0);
+    drop(c);
+    let c = resume(&cut);
+    assert_eq!(field(&c, "dest"), FORT.into());
+    drop(c);
+
+    // One wrong bit, or the name of another build, and it is not offered. The
+    // log itself is fine.
+    for at in [0x404, 0x480, 0x700] {
+        let mut bad = ram.clone();
+        bad[at] ^= 1;
+        let c = t.menu(Some(&bad));
+        assert_eq!((field(&c, "kept"), field(&c, "page")), (0, 1), "{at:x}");
+    }
+    // Beginning a night puts an end to the one that was kept.
+    let mut c = t.menu(Some(&ram));
+    tap(&mut c, emu::DOWN);
+    into_play(&mut c);
+    let ram = c.save();
+    drop(c);
+    assert_eq!(field(&t.menu(Some(&ram)), "kept"), 0);
+}
+
+/// Let a night run out with nobody carried anywhere, and read up to the choice.
+fn lose_a_night(c: &mut Core) {
+    for _ in 0..400 {
+        if field(c, "scene") != scene("PLAY") {
+            break;
+        }
+        hear(c);
+        for _ in 0..400 {
+            c.frame(emu::R);
+        }
+    }
+    idle(c, 200);
+    assert_eq!(field(c, "scene"), scene("RESULT"));
+    for _ in 0..12 {
+        if field(c, "page") == 21 {
+            return;
+        }
+        tap(c, emu::A);
+        idle(c, 20);
+    }
+    panic!("no choice after a lost night");
+}
+
+/// Nobody is held at a night they cannot do: after the second try the next one
+/// opens, and at the kind pace after the first. Nobody gets a star for it.
+fn nobody_is_stuck_on_a_night(t: &Table) {
+    let mut save = Save::at_night(1);
+    save.set("sv_pace", 1);
+    let mut c = t.menu(Some(&save.image()));
+    into_play(&mut c);
+    let first = field(&c, "dues");
+    lose_a_night(&mut c);
+    assert!(panel(&c).contains("Leave it for tonight"), "{}", panel(&c));
+    tap(&mut c, emu::A);
+    idle(&mut c, 80);
+    assert_eq!(field(&c, "scene"), scene("PLAY"), "the same night again");
+    lose_a_night(&mut c);
+    assert!(panel(&c).contains("Carry on"), "{}", panel(&c));
+    tap(&mut c, emu::DOWN);
+    tap(&mut c, emu::A);
+    idle(&mut c, 80);
+    assert_eq!(
+        (field(&c, "scene"), field(&c, "night_no")),
+        (scene("BRIEF"), 2)
+    );
+    let after = Save::read(&c.save()).expect("a log");
+    assert_eq!((after.get("sv_night"), after.0[7]), (2, 0));
+    drop(c);
+
+    save.set("sv_pace", 2);
+    let mut c = t.menu(Some(&save.image()));
+    into_play(&mut c);
+    assert_eq!(field(&c, "dues"), first + 30, "half an hour more");
+    lose_a_night(&mut c);
+    assert!(panel(&c).contains("Carry on"), "{}", panel(&c));
+    drop(c);
+
+    // The last night lets go as well.
+    let mut save = Save::at_night(7);
+    save.set("sv_pace", 2);
+    let mut c = t.menu(Some(&save.image()));
+    into_play(&mut c);
+    lose_a_night(&mut c);
+    tap(&mut c, emu::DOWN);
+    tap(&mut c, emu::A);
+    idle(&mut c, 80);
+    assert_eq!(field(&c, "scene"), scene("ENDING"));
+    assert_eq!(field(&c, "sv_done"), 1);
+}
+
 type Check = (&'static str, fn(&Table));
 
 fn main() -> ExitCode {
-    let all: [Check; 18] = [
+    let all: [Check; 20] = [
+        ("a_watch_put_away_goes_on", a_watch_put_away_goes_on),
+        ("nobody_is_stuck_on_a_night", nobody_is_stuck_on_a_night),
         (
             "the_clock_waits_while_she_lies_still",
             the_clock_waits_while_she_lies_still,

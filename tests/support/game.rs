@@ -2,9 +2,11 @@
 #![allow(dead_code)]
 
 use ferry::game::build;
+use ferry::game::echo::ECHOES;
+use ferry::game::nights::usual;
 use ferry::game::rules::*;
 use ferry::game::says::Speech;
-use ferry::game::text::{LINES, fill};
+use ferry::game::text::{fill, line_at};
 use std::sync::OnceLock;
 
 pub struct Cart {
@@ -33,9 +35,9 @@ pub fn cart() -> &'static Cart {
 /// A speech as the reference says it, in full and on one line. `name` gives the
 /// name of a passenger.
 pub fn words(s: &Speech, name: &dyn Fn(u32) -> String) -> String {
-    // The third blank is what somebody travels for.
+    // The third blank is what somebody travels for, or what is said of them.
     let blank = |slot: usize, v: u32| match slot {
-        2 => LINES[v as usize].1.to_string(),
+        2 => line_at(v as usize).to_string(),
         _ => name(v),
     };
     let lines: Vec<String> = s
@@ -70,6 +72,8 @@ pub fn wild_night(d: &mut Dice) -> Night {
         taken: [0; TABLE],
         flags: [LAMP; TABLE],
         requests: Vec::new(),
+        open: d.roll(3) == 0,
+        spare: if d.roll(4) == 0 { KINDLY } else { 0 },
     };
     let (mut tide, mut fog, mut taken, mut lamp) = (d.roll(150) as i32, 255i32, 0, LAMP);
     let (mut up, mut roll_in) = (1, 0);
@@ -93,15 +97,24 @@ pub fn wild_night(d: &mut Dice) -> Night {
     for i in 0..1 + d.roll(10) as u16 {
         let from = d.byte(PLACES);
         let appears = lull + i * d.roll(30) as u16;
+        let (known, other) = (d.byte(20), d.byte(4));
+        // Three in four of the people of open water are about their usual
+        // business.
+        let need = usual(known).filter(|_| d.roll(4) != 0).unwrap_or(other);
         n.requests.push(Request {
             from,
             to: (from + 1 + d.byte(PLACES - 1)) % PLACES as u8,
-            need: d.byte(4),
+            need,
             strict: d.roll(3) == 0,
             keeper: d.roll(6) == 0,
             appears,
             due: appears + 20 + d.roll(150) as u16,
-            known: d.byte(20),
+            known,
+            odd: usual(known).is_some_and(|u| u != need),
+            // Any words at all, if there are some for every way it can go.
+            echo: Some(d.byte(ECHOES.len()))
+                .filter(|e| !ECHOES[usize::from(*e)].words[1].is_empty())
+                .unwrap_or(NOBODY),
         });
     }
     n

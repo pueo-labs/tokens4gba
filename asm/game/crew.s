@@ -485,11 +485,13 @@ gates:
 
 @ The wait, minute by minute, that brings her to the berth ordered soonest. The
 @ way she found stays the way until the tide turns one of its gates, so few of
-@ the minutes need a search. Returns r0 = wait, or 0 if none will do, and r1 =
-@ arrival.
-soonest:
+@ the minutes need a search. r0 = the longest wait, r1 = what to ignore on the
+@ way. Returns r0 = wait, or 0 if none will do, and r1 = arrival.
+fn soonest
     push {r4-r10, lr}
-    sub sp, sp, #16
+    sub sp, sp, #24
+    str r0, [sp, #12]
+    str r1, [sp, #16]
     mov r0, #0
     str r0, [sp]                @ when the ship in the berth sails
     str r0, [sp, #4]            @ 1 if only a flood opens the berth to her
@@ -526,7 +528,7 @@ soonest:
     gld r1, a_time
     add r1, r1, r4
     gld r2, a_place
-    mov r3, #0
+    ldr r3, [sp, #16]
     bl crew_route
     mov r6, r0                  @ arrival, if she sails at r10
     mov r10, r4
@@ -557,11 +559,12 @@ soonest:
 52: mov r5, r7
     str r4, [sp, #8]
 6:  add r4, r4, #1
-    cmp r4, #PATIENCE
+    ldr r0, [sp, #12]
+    cmp r4, r0
     bls 3b
 7:  ldr r0, [sp, #8]
     mov r1, r5
-    add sp, sp, #16
+    add sp, sp, #24
     pop {r4-r10, lr}
     bx lr
 .ltorg
@@ -626,6 +629,8 @@ fn crew_policy
     cmp r5, #TIDE               @ the tide and the berth book are known, so
     cmpne r5, #TAKEN            @ look ahead
     bne 8f
+    mov r0, #PATIENCE
+    mov r1, #0
     bl soonest
     cmp r0, #0
     beq 8f

@@ -7,6 +7,7 @@
 pub mod art;
 pub mod bright;
 pub mod build;
+pub mod echo;
 pub mod font;
 pub mod habits;
 pub mod layout;

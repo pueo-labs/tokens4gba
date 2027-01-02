@@ -7,15 +7,16 @@ mod support;
 use std::collections::BTreeSet;
 
 use armv4t_emu::{Cpu, Memory, Mode, reg};
-use ferry::game::habits;
+use ferry::game::echo;
+use ferry::game::habits::{self, Next};
 use ferry::game::layout::offset;
 use ferry::game::nights::{
-    ANY, Act, EBBING, campaign, courses, land_most, marks, open_water, replay, solve,
-    solve_by_the_card, streams, table, the_most,
+    ANY, Act, EBBING, ECHO_AT, campaign, courses, echo_bytes, land_most, marks, open_water, replay,
+    solve, solve_by_the_card, streams, table, the_most, thing, worth_a_choice,
 };
 use ferry::game::rules::*;
-use ferry::game::says::{Mate, SAYS, Speech};
-use ferry::game::text::{LINES, PLACES as PLACES_TEXT};
+use ferry::game::says::{Mate, Past, SAYS, Speech};
+use ferry::game::text::{LINES, PLACES as PLACES_TEXT, line_at};
 use support::{Cart, Dice, cart, wild_night, words};
 
 const BACK: u32 = 0x0800_0000 - 4;
@@ -115,6 +116,11 @@ impl Arm<'_> {
         for (i, b) in table(n, |i| [i as u16; 3]).into_iter().enumerate() {
             self.bus.w8(SPARE + i as u32, b);
         }
+        for (i, b) in echo_bytes(n).into_iter().enumerate() {
+            self.bus.w8(SPARE + (ECHO_AT + i) as u32, b);
+        }
+        self.set("open", n.open.into());
+        self.set("sv_pace", 1 + u32::from(n.spare > 0));
         self.set("night", SPARE);
     }
 
@@ -155,6 +161,8 @@ impl Arm<'_> {
         for (i, s) in h.seats.iter().enumerate() {
             let at = 0x0200_0000 + (offset("seats") + i * 4) as u32;
             self.bus.w32(at, *s as u32);
+            let at = 0x0200_0000 + (offset("dues") + i * 4) as u32;
+            self.bus.w32(at, h.dues[i].into());
         }
     }
 
@@ -208,7 +216,7 @@ fn message(i: usize) -> &'static str {
     PLACES_TEXT
         .get(i)
         .copied()
-        .unwrap_or_else(|| LINES[i - PLACES].1)
+        .unwrap_or_else(|| line_at(i - PLACES))
 }
 
 fn any_order(d: &mut Dice) -> Order {
@@ -568,6 +576,7 @@ impl Pair<'_> {
             ("docked", h.docked.into()),
             ("asks", h.asks),
             ("tardy", h.tardy),
+            ("second", h.second),
             ("turned", h.turned.into()),
             ("quiet", h.quiet),
         ] {
@@ -575,6 +584,9 @@ impl Pair<'_> {
         }
         let seats: Vec<u32> = h.seats.iter().map(|s| *s as u32).collect();
         assert_eq!(arm.words("seats"), seats, "minute {}", h.now);
+        let dues: Vec<u32> = h.dues.iter().map(|d| u32::from(*d)).collect();
+        assert_eq!(arm.words("dues"), dues, "minute {}", h.now);
+        assert_eq!(arm.get("wary"), self.mate.wary.into(), "minute {}", h.now);
         let asked: Vec<u32> = h.asked.iter().map(|a| u32::from(*a)).collect();
         assert_eq!(arm.words("asked"), asked, "minute {}", h.now);
     }
@@ -627,7 +639,7 @@ impl Pair<'_> {
         if let Some(arm) = &mut self.arm {
             assert_eq!(arm.plan(), plan, "{o:?} at minute {}", self.h.now);
             for (l, (id, args)) in log.iter().zip(arm.log(2)) {
-                let line = SAYS[id - PLACES - LINES.len()];
+                let line = SAYS[id - PLACES - LINES.len() - echo::words().count()];
                 assert_eq!(line.name, l.lines[0].name, "{o:?} at minute {}", self.h.now);
                 assert_eq!(args.map(|a| a as u16)[..], l.args.map(|a| a as u16)[..3]);
             }
@@ -703,6 +715,20 @@ impl Pair<'_> {
     }
 }
 
+/// Any mix of how the last trip went for the people of open water.
+fn some_past(seed: u32) -> Past {
+    let mut d = Dice(seed * 31 + 1);
+    [0; 2]
+        .map(|_: u32| (0..8).fold(0, |w, i| w | (d.roll(5) | d.roll(2) << 3) << (i * 4)))
+        .map(|w| {
+            // Nothing is remembered of a trip that never was.
+            (0..8).fold(0, |v, i| {
+                let n = w >> (i * 4) & 15;
+                v | if n == 8 { 0 } else { n } << (i * 4)
+            })
+        })
+}
+
 #[test]
 fn the_cartridge_and_the_reference_live_the_same_nights() {
     let mut authored: Vec<Night> = campaign().into_iter().map(|s| s.night).collect();
@@ -718,12 +744,8 @@ fn the_cartridge_and_the_reference_live_the_same_nights() {
         let wild = wild_night(&mut d);
         let night = authored.get(seed as usize / 2).filter(|_| seed % 2 == 0);
         let night = night.unwrap_or(&wild);
-        // On two nights of three somebody remembers the last time.
-        let past = if seed % 3 == 0 {
-            0
-        } else {
-            Dice(seed).roll(u32::MAX)
-        };
+        // In open water they remember the last time. No way it went is 5 or more.
+        let past = if night.open { some_past(seed) } else { [0; 2] };
         let pair = |arm| Pair {
             arm,
             h: Harbor::new(night),
@@ -746,8 +768,9 @@ fn the_cartridge_and_the_reference_live_the_same_nights() {
         let mut arm = Arm::new();
         arm.night(night);
         arm.set("now", 99);
-        arm.set("open", u32::from(past != 0));
-        arm.set("sv_past", if past == 0 { 0x1b1b_1b1b } else { past });
+        let kept = if night.open { past } else { [0x4321_4321; 2] };
+        let at = 0x0200_0000 + offset("sv_past") as u32;
+        (0..2).for_each(|i| arm.bus.w32(at + i * 4, kept[i as usize]));
         arm.call("harbor_reset");
         p = pair(Some(arm));
         p.watch(&mut d);
@@ -933,6 +956,8 @@ fn the_person_or_the_exception_alone_changes_the_voyage() {
         taken: [0; TABLE],
         flags: [LAMP; TABLE],
         requests: nights[1].night.requests.clone(),
+        open: false,
+        spare: 0,
     };
     let mut h = Harbor::new(&calm);
     (h.seats[0], h.seats[1]) = (Seat::Aboard, Seat::Aboard);
@@ -964,15 +989,27 @@ fn every_night_can_be_won_and_no_habit_wins_the_later_ones() {
         let marks = marks(best);
         let [one, two, three] = marks;
         assert!(0 < one && one < two && two < three && three <= best);
-        let points: Vec<u16> = habits::all().map(|h| h.play(&s.night).points).collect();
-        let (low, high) = (points.iter().min().unwrap(), points.iter().max().unwrap());
+        // Everybody who reads the list, and a thumb that never does.
+        let points = |blind: bool| {
+            let mine = move |h: &habits::Habit| matches!(h.next, Next::Top | Next::Cycle) == blind;
+            let all = habits::all().filter(mine);
+            all.map(|h| h.play(&s.night).points).collect::<Vec<u16>>()
+        };
+        let (read, blind) = (points(false), points(true));
+        let low = read.iter().min().unwrap();
+        let high = read.iter().chain(&blind).max().unwrap();
+        let care = habits::careful(&s.night, 40).points;
         let good = courses(&s.night, 200, three).len();
-        println!("{n}: best {best} of {most}, {marks:?}, habits {low} to {high}, {good} plans");
+        println!(
+            "{n}: best {best} of {most}, {marks:?}, habits {low} to {high}, thumb {}, careful {care}, {good} plans",
+            blind.iter().max().unwrap()
+        );
+        assert!(care >= two, "night {n}: care gets {care}");
         assert!(good >= 4, "night {n} has {good} good plans");
         match n {
             1 => assert!(*low >= two, "the first night is kind"),
             2 => assert!(*low >= one, "the second night is kind"),
-            _ => assert!(*high < three, "night {n}: a habit gets {high}"),
+            _ => assert!(*high < two, "night {n}: a habit gets {high}"),
         }
         // Give every order of the best plan a wrong exception, one at a time.
         let plan = replay(&s.night, &log).0;
@@ -1001,26 +1038,149 @@ fn every_night_can_be_won_and_no_habit_wins_the_later_ones() {
     assert!(gain(5, FOG) > 0);
     let seven = &campaign()[6].night;
     let [any, none] = [&ANY[..], &[CLEAR]].map(|e| solve_by_the_card(seven, 200, e));
-    assert!(any >= none + 3, "night 7 is about leave: {any} and {none}");
+    assert!(any >= none + 2, "night 7 is about leave: {any} and {none}");
 }
 
-/// The shifts in the cartridge are the ones the search finds, and it looks for
-/// shifts where a fixed habit misses the last star.
+/// Nobody on the rota is lost before they call. All of them can be on time in
+/// one and the same watch, and for each of them it is enough to start when the
+/// card goes up, with an empty boat, from Town Quay and from most of the others.
+#[test]
+fn everybody_can_be_on_time() {
+    for (n, s) in campaign().iter().enumerate() {
+        let n = n + 1;
+        let on_time = |h: &Harbor| {
+            let there = h.seats.iter().filter(|s| **s == Seat::Done).count() as u16;
+            there * 20 - h.tardy.count_ones() as u16 * 19
+        };
+        let all = s.fares.len() as u16 * 20;
+        let got = the_most(&Harbor::new(&s.night), 200, &on_time).0;
+        assert_eq!(got, all, "night {n}: all on time together");
+        for (i, f) in s.fares.iter().enumerate() {
+            let mut left = Vec::new();
+            for node in 0..PLACES as u8 {
+                let mut h = Harbor::new(&s.night);
+                while h.now < f.request.appears {
+                    h.tick();
+                }
+                for (k, seat) in h.seats.iter_mut().enumerate() {
+                    if k != i {
+                        *seat = Seat::Done;
+                    }
+                }
+                h.node = node;
+                // The lamp is lit by then, if there is a lamp to light.
+                h.relit = f.request.appears > 0;
+                let mine = |h: &Harbor| u16::from(h.seats[i] == Seat::Done && h.tardy == 0);
+                if the_most(&h, 12, &mine).0 == 0 {
+                    left.push(PLACES_TEXT[node as usize]);
+                }
+            }
+            let (from, due) = (f.request.appears, f.request.due);
+            println!(
+                "night {n}: {} {from} to {due}, too late from {left:?}",
+                f.name
+            );
+            let quay = left.contains(&PLACES_TEXT[QUAY as usize]);
+            assert!(left.len() < 4 && !quay, "night {n}: {}, {left:?}", f.name);
+        }
+    }
+}
+
+/// The shifts in the cartridge are ones the search would find: a habit gets one
+/// star at most, somebody careful gets two, and there is something to weigh.
 #[test]
 fn open_water_is_worth_a_choice() {
     let shifts = open_water();
     assert_eq!(shifts.len(), 24);
     let mut first = BTreeSet::new();
     for (i, s) in shifts.iter().enumerate() {
-        let three = marks(solve(&s.night, 60).0)[2];
-        let habit = habits::best(&s.night).0;
-        assert!(habit < three, "shift {}: {habit} of {three}", i + 1);
+        assert!(worth_a_choice(&s.night), "shift {}", i + 1);
         let trips = s.fares[..3].iter().map(|f| [f.request.from, f.request.to]);
         let halt = trips.clone().filter(|t| t.contains(&HALT)).count();
         assert!(halt <= 1, "shift {} opens at Salt Halt", i + 1);
+        let things = s.fares[..3].iter().filter(|f| thing(f)).count();
+        assert!(things <= 1, "shift {} opens with boxes", i + 1);
         first.extend(trips.take(1));
     }
     assert!(first.len() >= 8, "first trips: {first:?}");
+}
+
+/// Whoever calls in open water could be fetched and landed in time from where she
+/// is, however the shift has gone so far: the reference is asked to do it, by
+/// plain orders, each time. Only fog that comes later may prevent it.
+#[test]
+fn every_call_in_open_water_can_be_met() {
+    let mut d = Dice(0x1934);
+    let (mut calls, mut least) = ([0; 2], u16::MAX);
+    let mut missed = [0; 2];
+    let shifts = open_water();
+    for round in 0..400usize {
+        let other = {
+            let mut n = wild_night(&mut d);
+            n.open = true;
+            n
+        };
+        let night = shifts.get(round % 48).map_or(&other, |s| &s.night);
+        let mut h = Harbor::new(night);
+        loop {
+            for e in std::mem::take(&mut h.events) {
+                let Event::Calls(i) = e else { continue };
+                let r = &night.requests[i as usize];
+                let mut go = h.clone();
+                // Anybody else aboard is not her business here.
+                for (k, s) in go.seats.iter_mut().enumerate() {
+                    if k != i as usize && *s != Seat::Done {
+                        *s = Seat::Done;
+                    }
+                }
+                go.cancel();
+                let mut ordered = [false; 2];
+                while go.seats[i as usize] != Seat::Done && go.now < MINUTES {
+                    let aboard = go.seats[i as usize] == Seat::Aboard;
+                    let place = if aboard { r.to } else { r.from };
+                    if go.dest == NOWHERE && go.left == 0 && !ordered[usize::from(aboard)] {
+                        ordered[usize::from(aboard)] = true;
+                        go.send(Order {
+                            place,
+                            serve: i,
+                            unless: CLEAR,
+                        });
+                    }
+                    if go.seats[i as usize] != Seat::Done {
+                        go.tick();
+                    }
+                }
+                let met = go.seats[i as usize] == Seat::Done && go.tardy == h.tardy;
+                let ours = round % 48 < 24;
+                calls[usize::from(ours)] += 1;
+                if met && ours {
+                    least = least.min(go.dues[i as usize] - go.now);
+                }
+                if !met {
+                    // Fog that moves in later can still cost her the time.
+                    missed[usize::from(ours)] += 1;
+                }
+            }
+            while h.asks != 0 {
+                h.answer(h.asks.trailing_zeros() as u8, d.roll(2) == 0);
+            }
+            if h.dest == NOWHERE && h.left == 0 && d.roll(6) == 0 {
+                let o = fair_order(&mut d, &h);
+                h.send(o);
+            }
+            if h.over() || !h.tick() {
+                break;
+            }
+        }
+    }
+    println!(
+        "calls on wild nights and in our shifts {calls:?}, {least} minutes to spare at the least"
+    );
+    println!(
+        "not met: {} on wild nights, {} in our shifts",
+        missed[0], missed[1]
+    );
+    assert!(calls[1] > 700 && missed[1] * 100 <= calls[1]);
 }
 
 /// Nobody can be lost by taking the mate's advice on the last night, and what

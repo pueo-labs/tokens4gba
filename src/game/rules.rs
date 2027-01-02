@@ -119,6 +119,10 @@ pub struct Request {
     pub due: u16,
     /// Which of the people of open water this is, or `NOBODY`.
     pub known: u8,
+    /// They are not about their usual business tonight.
+    pub odd: bool,
+    /// Which row of `ECHOES` is theirs, or `NOBODY`.
+    pub echo: u8,
 }
 
 #[derive(Clone)]
@@ -132,6 +136,26 @@ pub struct Night {
     /// `LAMP` and `RAIN` for each minute.
     pub flags: [u8; TABLE],
     pub requests: Vec<Request>,
+    /// Open water: people call when there is time for them, and the shift ends
+    /// when nobody else can.
+    pub open: bool,
+    /// Minutes that everybody can wait beyond what their card says.
+    pub spare: u16,
+}
+
+impl Night {
+    /// The same night at the kind pace: everybody can wait longer.
+    pub fn kindly(&self) -> Self {
+        Self {
+            spare: KINDLY,
+            ..self.clone()
+        }
+    }
+
+    /// When somebody has to be ashore, at the pace this night is played at.
+    pub fn due(&self, r: &Request) -> u16 {
+        (r.due + self.spare).min(MINUTES - 1)
+    }
 }
 
 /// Stands for a person when there is nobody to speak of.
@@ -181,6 +205,12 @@ pub const LAST_CALL: u16 = 270;
 /// before Wren says something to pass the time.
 pub const LULL: u16 = 8;
 pub const MUSING: u16 = 2;
+/// In open water nobody else calls while this many are waiting or aboard, and
+/// whoever calls has this much more time than the straight way takes.
+pub const CROWD: usize = 4;
+pub const IN_HAND: u16 = 30;
+/// What the kind pace adds to everybody's time.
+pub const KINDLY: u16 = 30;
 
 /// Rules a route may ignore, to find out what is in the way.
 pub const NO_BANK: u8 = 1;
@@ -278,6 +308,8 @@ pub struct Harbor<'a> {
     pub eta: u16,
     pub relit: bool,
     pub seats: [Seat; MAX_REQUESTS],
+    /// When each of them has to be ashore.
+    pub dues: [u16; MAX_REQUESTS],
     pub points: u16,
     /// Berths with another ship in them, one bit each.
     pub ships: u8,
@@ -291,6 +323,8 @@ pub struct Harbor<'a> {
     pub turned: bool,
     /// Who got ashore late.
     pub tardy: u16,
+    /// Who got ashore in time, but at another berth than their own.
+    pub second: u16,
     /// Who is to be told if there is no seat.
     pub full: u16,
     pub quiet: u16,
@@ -316,6 +350,7 @@ impl<'a> Harbor<'a> {
             eta: 0,
             relit: false,
             seats: [Seat::Unseen; MAX_REQUESTS],
+            dues: std::array::from_fn(|i| night.requests.get(i).map_or(0, |r| night.due(r))),
             points: 0,
             ships: night.taken[0] & !(1 << QUAY),
             docked: true,
@@ -323,6 +358,7 @@ impl<'a> Harbor<'a> {
             asked: [0; MAX_REQUESTS],
             turned: false,
             tardy: 0,
+            second: 0,
             full: 0,
             quiet: 0,
             put: Order::NONE,
@@ -484,12 +520,17 @@ impl<'a> Harbor<'a> {
 
     /// The harbor's own rules. Nothing moves unless this says `CLEAR`.
     pub fn check(&self, start: u8, t: u16, to: u8) -> Check {
+        self.check_but(start, t, to, 0)
+    }
+
+    /// The same rules, but for one trouble that is left out.
+    fn check_but(&self, start: u8, t: u16, to: u8, ignore: u8) -> Check {
         let no = |cause| Check {
             cause,
             eta: NEVER,
             step: NOWHERE,
         };
-        let (eta, step) = self.route(start, t, to, 0);
+        let (eta, step) = self.route(start, t, to, ignore);
         if eta == NEVER {
             let (dry, _) = self.route(start, t, to, NO_BANK);
             return no(if dry == NEVER { TIDE } else { FOG });
@@ -583,13 +624,7 @@ impl<'a> Harbor<'a> {
         // The tide table and the berth book are known, so look ahead, minute by
         // minute, for the wait that gets her there soonest.
         if cause == TIDE || cause == TAKEN {
-            let (mut eta, mut wait) = (MINUTES, 0);
-            for w in (1..=PATIENCE).take_while(|w| t + w < MINUTES) {
-                let c = self.check(start, t + w, order.place);
-                if c.cause == CLEAR && c.eta < eta {
-                    (eta, wait) = (c.eta, w);
-                }
-            }
+            let (eta, wait) = self.soonest(start, t, order.place, PATIENCE, 0);
             if wait > 0 {
                 return Plan {
                     verdict: HOLD,
@@ -602,6 +637,33 @@ impl<'a> Harbor<'a> {
             }
         }
         Plan { other, ..no(cause) }
+    }
+
+    /// The wait, minute by minute, that gets her there soonest, and when that is.
+    /// No wait at all if none will do before the watch is over.
+    fn soonest(&self, start: u8, t: u16, to: u8, most: u16, ignore: u8) -> (u16, u16) {
+        let (mut eta, mut wait) = (MINUTES, 0);
+        for w in 1..=most {
+            // To sail later than that is no use.
+            if t + w >= eta {
+                break;
+            }
+            let c = self.check_but(start, t + w, to, ignore);
+            if c.cause == CLEAR && c.eta < eta {
+                (eta, wait) = (c.eta, w);
+            }
+        }
+        (eta, wait)
+    }
+
+    /// When she could sail for the berth she has just said no to, and whether
+    /// that is only if the fog lets her. Nothing if it will not open tonight.
+    pub fn opens(&self) -> Option<(u16, bool)> {
+        let (start, t) = self.from;
+        [0, NO_BANK].into_iter().find_map(|ignore| {
+            let wait = self.soonest(start, t, self.put.place, MINUTES, ignore).1;
+            (wait > 0).then_some((t + wait, ignore != 0))
+        })
     }
 
     /// Where and when a new order would take hold.
@@ -649,9 +711,85 @@ impl<'a> Harbor<'a> {
         self.order = Order::NONE;
     }
 
+    /// In open water the harbor keeps something to choose between: the next one
+    /// calls as soon as fewer than two are waiting or aboard, and nobody calls
+    /// who could not be there in time from where she is now. She is asked about
+    /// three of them each minute.
+    fn call_open(&mut self) {
+        let n = self.night.requests.len();
+        let mut busy = self.busy();
+        let mut looked = 0;
+        for i in 0..n {
+            if self.seats[i] != Seat::Unseen {
+                continue;
+            }
+            let wanted = busy < 2 || self.night.requests[i].appears <= self.now;
+            if busy >= CROWD || !wanted || looked == 3 || self.all(Seat::Aboard).count() == SEATS {
+                break;
+            }
+            looked += 1;
+            if let Some(due) = self.can_meet(i) {
+                self.dues[i] = due;
+                self.calls(i);
+                busy += 1;
+            }
+        }
+        if busy > 0 {
+            self.quiet = 0;
+            return;
+        }
+        self.quiet += 1;
+        if self.quiet == MUSING {
+            self.events.push(Event::Muses);
+        }
+    }
+
+    fn busy(&self) -> usize {
+        let here = |s: &&Seat| matches!(s, Seat::Waiting | Seat::Aboard);
+        self.seats.iter().filter(here).count()
+    }
+
+    /// When somebody who has not called yet could be ashore if she went for them
+    /// now: straight there, and straight on to the berth on their card. Returns
+    /// when they will say they are due, which leaves her some time in hand.
+    fn can_meet(&mut self, i: usize) -> Option<u16> {
+        let night = self.night;
+        let r = &night.requests[i];
+        let (start, t) = self.start();
+        // A ship that is still on its way may have the berth by then.
+        let booked = |p: u8, t: u16| night.taken[usize::from(t)] >> p & 1 != 0;
+        self.seats[i] = Seat::Waiting;
+        let there = if start == r.from {
+            t
+        } else {
+            self.check(start, t, r.from).eta
+        };
+        self.seats[i] = Seat::Aboard;
+        let ashore = if there >= MINUTES || start != r.from && booked(r.from, there) {
+            NEVER
+        } else {
+            self.check(r.from, there, r.to).eta
+        };
+        self.seats[i] = Seat::Unseen;
+        if ashore >= MINUTES - IN_HAND / 2
+            || booked(r.to, ashore)
+            || self.lands(r, r.to, ashore).is_err()
+        {
+            return None;
+        }
+        Some(
+            self.dues[i]
+                .max(ashore + IN_HAND + self.night.spare)
+                .min(MINUTES - 5),
+        )
+    }
+
     /// Those whose time has come begin to wait. When nobody is aboard or
     /// waiting, the next one comes early: no watch has an empty hour in it.
     fn call_out(&mut self) {
+        if self.night.open {
+            return self.call_open();
+        }
         for i in 0..self.night.requests.len() {
             if self.seats[i] == Seat::Unseen && self.night.requests[i].appears <= self.now {
                 self.calls(i);
@@ -718,13 +856,17 @@ impl<'a> Harbor<'a> {
     /// full. If it was shut already, to ask for it earns nothing extra.
     fn land(&mut self, i: u8, foreseen: bool) {
         let r = &self.night.requests[i as usize];
-        let points = match (self.now <= r.due, r.to == self.node || foreseen) {
+        let points = match (
+            self.now <= self.dues[i as usize],
+            r.to == self.node || foreseen,
+        ) {
             (false, _) => 1,
             (true, false) => 2,
             (true, true) => 3,
         };
         self.seats[i as usize] = Seat::Done;
         self.tardy |= u16::from(points == 1) << i;
+        self.second |= u16::from(points > 1 && r.to != self.node) << i;
         self.points += points;
         self.events.push(Event::Lands(i, points as u8));
         if r.keeper {
@@ -913,6 +1055,7 @@ impl<'a> Harbor<'a> {
 
     pub fn over(&self) -> bool {
         self.now >= MINUTES
+            || self.night.open && self.quiet >= LULL
             || self.seats[..self.night.requests.len()]
                 .iter()
                 .all(|s| *s == Seat::Done)

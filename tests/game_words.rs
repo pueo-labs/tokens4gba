@@ -8,10 +8,11 @@
 #[path = "support/game.rs"]
 mod support;
 
+use ferry::game::echo;
 use ferry::game::nights::{campaign, open_water};
 use ferry::game::rules::*;
 use ferry::game::says::*;
-use ferry::game::text::LINES;
+use ferry::game::text::{LINES, line_at};
 use std::collections::BTreeMap;
 use support::{Dice, wild_night};
 
@@ -69,15 +70,69 @@ struct Play<'a> {
     heard: Heard,
     promise: Option<Promise>,
     title: &'a str,
-    /// How it went for each known person, out of what was heard.
-    went: BTreeMap<u8, &'static str>,
+    /// The last trip of each known person, out of what was seen.
+    went: BTreeMap<u8, Trip>,
     called: u16,
-    landed: BTreeMap<u8, &'static str>,
+    landed: BTreeMap<u8, Trip>,
 }
 
-const WARNINGS: [&str; 6] = [
+/// A trip as anybody on the pier could have written it down: what for, where to,
+/// where it ended and whether that was in time. It is kept apart from her own
+/// notes, which are four kinds of ending and no more.
+#[derive(Clone, Copy, Debug)]
+struct Trip {
+    need: u8,
+    odd: bool,
+    to: u8,
+    ended: Option<(u8, bool)>,
+}
+
+impl Trip {
+    /// What is wrong with these words about it, read as a passenger would.
+    fn belies(&self, words: &str) -> Option<&'static str> {
+        let says = |list: &[&str]| list.iter().any(|w| words.contains(w));
+        let never = says(&["never got", "came to nothing"]);
+        let late = says(&["late", "Late", "missed their train"]) && !never;
+        let near = says(&[
+            "other ward",
+            "other platform",
+            "other crane",
+            "slower train",
+            "long way round",
+            "friend",
+            "strange hearth",
+            "wrong house",
+            "near enough",
+        ]);
+        let truth = match self.ended {
+            None => never,
+            Some((_, true)) => late,
+            Some((p, false)) if p != self.to => near && !late && !never,
+            Some(_) => !near && !late && !never,
+        };
+        let about = [
+            (DOCTOR, &["ward", "doctor"][..]),
+            (TRAIN, &["the train", "a train", "their train", "platform"]),
+            (HOME, &["home", "Home", "hearth", "house", "friend"]),
+            (CARGO, &["crane"]),
+        ];
+        if !truth {
+            Some("how it ended")
+        } else if about.iter().any(|(n, w)| *n != self.need && says(w)) {
+            Some("what it was for")
+        } else if self.odd != words.starts_with("Another errand") {
+            Some("whether it was their usual errand")
+        } else {
+            None
+        }
+    }
+}
+
+const WARNINGS: [&str; 8] = [
     "OVER",
     "LATE",
+    "LATE_LEAVE",
+    "LATE_FETCH",
     "LATE_TOO",
     "NEWS_OVER",
     "NEWS_LATE",
@@ -112,18 +167,45 @@ impl Play<'_> {
             self.heard.hints += u64::from(l.name.starts_with("HINT"));
         }
         for l in s.lines.iter().filter(|l| l.name == "KNOWS") {
-            // She remembers what was written down the watch before.
             let known = self.h.night.requests[s.who as usize].known;
-            let told = LINES[s.args[2] as usize].0;
-            let want = self.went.get(&known).copied().unwrap_or("nothing");
-            let three = ["in time", "late", "left behind"];
-            let n: usize = told[4..].parse().unwrap_or(0);
-            if three[n % 3] != want || n / 3 != usize::from(known) {
-                self.wrong(format!("{} remembered wrong", l.name));
+            let told = s.args[2] as usize - LINES.len();
+            let words = line_at(s.args[2] as usize);
+            let theirs = told / 4 == usize::from(known) || told / 4 == echo::KNOWN.len() - 1;
+            let wrong = match self.went.get(&known) {
+                Some(trip) if theirs => trip.belies(words),
+                _ => Some("whose trip it was"),
+            };
+            if let Some(what) = wrong {
+                self.wrong(format!("{} remembered wrong: {what}", l.name));
+            }
+        }
+        for _ in s.lines.iter().filter(|l| l.name == "ECHO") {
+            // The four words for a trip stand in the order of its four endings.
+            let told = s.args[2] as usize - LINES.len() - echo::KNOWN.len() * 4;
+            let trip = self.trip(s.who);
+            let column = match trip.ended {
+                None => 3,
+                Some((_, true)) => 2,
+                Some((p, false)) => usize::from(p != trip.to),
+            };
+            if told % 4 != column || told / 4 != self.h.night.requests[s.who as usize].echo.into() {
+                self.wrong("an echo of another trip".into());
             }
         }
         for l in s.lies(&self.h, &self.mate) {
             self.wrong(format!("{} is false", l.name));
+        }
+    }
+
+    /// What is happening to somebody, if it ended here and now.
+    fn trip(&self, i: u8) -> Trip {
+        let (h, r) = (&self.h, &self.h.night.requests[i as usize]);
+        Trip {
+            need: r.need,
+            odd: r.odd,
+            to: r.to,
+            ended: (h.seats[i as usize] == Seat::Done)
+                .then(|| (h.node, h.now > h.dues[i as usize])),
         }
     }
 
@@ -228,8 +310,7 @@ impl Play<'_> {
                 }
                 Event::Calls(i) => self.called |= 1 << i,
                 Event::Lands(i, points) => {
-                    let how = if points == 1 { "late" } else { "in time" };
-                    self.landed.insert(i, how);
+                    self.landed.insert(i, self.trip(i));
                     let r = &self.h.night.requests[i as usize];
                     let bound = r.to == self.h.node || self.h.order.serve == i;
                     // Somebody got off whom she was not counting on.
@@ -303,10 +384,19 @@ impl Play<'_> {
 }
 
 /// What is known of people when a watch begins, as the log has it and as it was.
-type Past = (u32, BTreeMap<u8, &'static str>);
+type Known = (Past, BTreeMap<u8, Trip>);
+
+/// Writes down how a watch went for those who will be back.
+type Notes = fn(Past, &Harbor) -> Past;
 
 /// One watch, by somebody between careful and careless.
-fn play(night: &Night, title: &str, d: &mut Dice, book: &[Line], past: &mut Past) -> Heard {
+fn play(
+    night: &Night,
+    title: &str,
+    d: &mut Dice,
+    (book, notes): (&[Line], Notes),
+    past: &mut Known,
+) -> Heard {
     let mut p = Play {
         h: Harbor::new(night),
         mate: Mate {
@@ -401,12 +491,12 @@ fn play(night: &Night, title: &str, d: &mut Dice, book: &[Line], past: &mut Past
             break;
         }
     }
-    past.0 = remember(past.0, &p.h);
+    past.0 = notes(past.0, &p.h);
     for (i, r) in night.requests.iter().enumerate() {
         let (i, called) = (i as u8, p.called >> i & 1 != 0);
         if called {
-            let how = p.landed.get(&i).copied().unwrap_or("left behind");
-            past.1.insert(r.known, how);
+            let trip = p.landed.get(&i).copied().unwrap_or_else(|| p.trip(i));
+            past.1.insert(r.known, trip);
         }
     }
     p.heard
@@ -414,7 +504,7 @@ fn play(night: &Night, title: &str, d: &mut Dice, book: &[Line], past: &mut Past
 
 /// Play many watches on a few threads: half on the nights in the cartridge, and
 /// half in weather nobody would write.
-fn search(plays: u32, seed: u32, book: &[Line]) -> Heard {
+fn search(plays: u32, seed: u32, book: &[Line], notes: Notes) -> Heard {
     let mut nights: Vec<(String, Night)> =
         campaign().into_iter().map(|s| (s.title, s.night)).collect();
     nights.extend(
@@ -438,14 +528,14 @@ fn search(plays: u32, seed: u32, book: &[Line]) -> Heard {
                             d.roll(2);
                         }
                         // Two watches in a row, with one log.
-                        let mut past = Past::default();
+                        let mut past = Known::default();
                         for _ in 0..2 {
                             heard.add(if i % 2 == 0 {
                                 let (title, night) = &nights[d.roll(nights.len() as u32) as usize];
-                                play(night, title, &mut d, book, &mut past)
+                                play(night, title, &mut d, (book, notes), &mut past)
                             } else {
                                 let night = wild_night(&mut d);
-                                play(&night, "a wild night", &mut d, book, &mut past)
+                                play(&night, "a wild night", &mut d, (book, notes), &mut past)
                             });
                         }
                     }
@@ -474,7 +564,7 @@ fn nothing_she_says_is_false() {
         .ok()
         .and_then(|n| n.parse().ok())
         .unwrap_or(20_000);
-    let h = search(plays, 1931, SAYS);
+    let h = search(plays, 1931, SAYS, remember);
     println!(
         "{} watches, {} voyages, {} lines, {} new times, {} hints",
         h.plays, h.voyages, h.lines, h.slips, h.hints
@@ -505,7 +595,17 @@ fn line<'a>(book: &'a mut [Line], name: &str) -> &'a mut Line {
 #[test]
 fn a_false_line_is_caught() {
     type Plant = (&'static str, Vec<Line>, &'static str);
-    let plants: [Plant; 9] = [
+    let plants: [Plant; 11] = [
+        (
+            "an hour given for the tide, when fog has the last word",
+            with(|b| b.retain(|l| l.name != "OPENS_FOG")),
+            "OPENS_AT is false",
+        ),
+        (
+            "no landing, for somebody who has one",
+            with(|b| line(b, "GO_KIND").need = 0),
+            "GO_KIND is false",
+        ),
         (
             "a hint that helps nobody",
             with(|b| line(b, "HINT_FOG").need = F_NO | F_FOG),
@@ -547,7 +647,7 @@ fn a_false_line_is_caught() {
         (
             "in good time, when it was late",
             with(|b| {
-                b.retain(|l| l.name != "LANDS_LATE");
+                b.retain(|l| !l.name.starts_with("LANDS_LATE"));
                 line(b, "LANDS_NEAR").need = 0;
             }),
             "LANDS_NEAR is false",
@@ -559,7 +659,53 @@ fn a_false_line_is_caught() {
         ),
     ];
     for (what, book, want) in plants {
-        let h = search(2_000, 77, &book);
+        let h = search(2_000, 77, &book, remember);
+        let caught = h.wrong.get(want).map_or(0, |w| w.0);
+        println!("{what}: {want}, {caught} times in {} watches", h.plays);
+        assert!(caught > 0, "{what} was not caught\n{}", report(&h));
+    }
+}
+
+/// Her notes, kept badly. The first is how round four kept them, and nobody
+/// noticed, because the search sorted trips the same way she did.
+#[test]
+fn a_false_memory_is_caught() {
+    fn change(past: Past, h: &Harbor, to: fn(u8) -> u8) -> Past {
+        let after = remember(past, h);
+        let mut out = after;
+        for r in h.night.requests.iter().filter(|r| r.known < 16) {
+            let (word, at) = (usize::from(r.known) / 8, r.known % 8 * 4);
+            let was = (after[word] >> at & 15) as u8;
+            if was != 0 {
+                out[word] = out[word] & !(15 << at) | u32::from(to(was)) << at;
+            }
+        }
+        out
+    }
+    let plants: [(&str, Notes, &str); 4] = [
+        (
+            "any errand is the usual one",
+            |p, h| change(p, h, |w| w & 7),
+            "KNOWS remembered wrong: whether it was their usual errand",
+        ),
+        (
+            "another berth is their own",
+            |p, h| change(p, h, |w| if w & 7 == echo::NEAR { w - 1 } else { w }),
+            "KNOWS remembered wrong: how it ended",
+        ),
+        (
+            "late is in time",
+            |p, h| change(p, h, |w| if w & 7 == echo::TARDY { w - 2 } else { w }),
+            "KNOWS remembered wrong: how it ended",
+        ),
+        (
+            "left is late",
+            |p, h| change(p, h, |w| if w & 7 == echo::LEFT { w - 1 } else { w }),
+            "KNOWS remembered wrong: how it ended",
+        ),
+    ];
+    for (what, notes, want) in plants {
+        let h = search(2_000, 78, SAYS, notes);
         let caught = h.wrong.get(want).map_or(0, |w| w.0);
         println!("{what}: {want}, {caught} times in {} watches", h.plays);
         assert!(caught > 0, "{what} was not caught\n{}", report(&h));

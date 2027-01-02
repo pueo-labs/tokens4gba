@@ -5,7 +5,7 @@
 //! another message. Arguments 4 to 7 are messages at 3 to 6, and clock times at
 //! 7, 8, 9 and 11.
 
-use super::font;
+use super::{echo, font};
 
 pub const PLACES: [&str; 7] = [
     "Town Quay",
@@ -31,6 +31,8 @@ pub const LINES: &[(&str, &str)] = &[
     ("TURNED", "Right you are. Forget I spoke."),
     // Order slip.
     ("SLIP", "To \x01\x10\x02\n  < \x1d >\n  < \x1e >"),
+    // When there is only one person to choose.
+    ("SLIP_ONE", "To \x01\x10\x02\n  \x1d\n  < \x1e >"),
     ("SERVE", "for \x1f"),
     ("SERVE1", "to fetch \x1f"),
     ("SERVE2", "for nobody, just to lie there"),
@@ -41,142 +43,13 @@ pub const LINES: &[(&str, &str)] = &[
     ("THINK", "Reading the tide table..."),
     ("THINK1", "Sounding the way to \x10..."),
     ("THINK2", "Asking the berth book..."),
-    // What they remember of the last trip, person by person in the order of
-    // `WHO`: in time, late, or not at all.
-    // Nurse Pell.
-    ("KNOW", "She was on time last time. She says to thank you."),
-    (
-        "KNOW1",
-        "Late for her shift last time. She has not mentioned it.",
-    ),
-    (
-        "KNOW2",
-        "We never got her there last time. She has brought a book.",
-    ),
-    // Dr Amsel.
-    ("KNOW3", "Calls us the one thing here that runs on time."),
-    ("KNOW4", "We were late last time. Amsel blames the map."),
-    (
-        "KNOW5",
-        "We never got Amsel there last time. Wrong pier, says Amsel. It was us.",
-    ),
-    // Mr Finch.
-    ("KNOW6", "Got there last time, and feels better for it."),
-    ("KNOW7", "Late last time. He has made a joke of it."),
-    (
-        "KNOW8",
-        "We never got him there last time. He has known worse dates.",
-    ),
-    // Medicine.
-    ("KNOW9", "The last box got there in good time."),
-    ("KNOW10", "The last box was late. Mind this one."),
-    (
-        "KNOW11",
-        "The last box never got there. I think about that one.",
-    ),
-    // The choir.
-    ("KNOW12", "They sang our name on the platform last time."),
-    ("KNOW13", "Late last time. They sang the timetable at me."),
-    (
-        "KNOW14",
-        "We never got them there last time. They have a song about it.",
-    ),
-    // Pilot Roe.
-    ("KNOW15", "Caught the train last time, thanks to you."),
-    ("KNOW16", "Late last time. Roe says the train was later."),
-    (
-        "KNOW17",
-        "We never got Roe there last time. No hard words. Some soft ones.",
-    ),
-    // Mail.
-    ("KNOW18", "The last bags caught the train."),
-    ("KNOW19", "The last bags missed their train."),
-    (
-        "KNOW20",
-        "The last bags never got there. One was for the mayor.",
-    ),
-    // A bride.
-    (
-        "KNOW21",
-        "She threw me the flowers last time. I caught them.",
-    ),
-    ("KNOW22", "Late last time. Brides are, she says."),
-    (
-        "KNOW23",
-        "We never got her there last time. She says she is used to waiting.",
-    ),
-    // Mrs Oake.
-    ("KNOW24", "The goat remembers you. It is nearly fond."),
-    ("KNOW25", "Late last time. The goat had eaten the supper."),
-    (
-        "KNOW26",
-        "We never got her home last time. The goat was beside itself.",
-    ),
-    // Nell.
-    (
-        "KNOW27",
-        "Home in good time last time. She waves at the radio.",
-    ),
-    ("KNOW28", "Late last time. She says walking is faster."),
-    (
-        "KNOW29",
-        "We never got her home last time. In the end she walked.",
-    ),
-    // Old Brandt.
-    ("KNOW30", "Says you know your tides. High praise."),
-    ("KNOW31", "Late last time. He blames the moon."),
-    (
-        "KNOW32",
-        "We never got him home last time. He blames the moon, and me.",
-    ),
-    // Two cousins.
-    (
-        "KNOW33",
-        "They have put you on the map. You are a small cloud.",
-    ),
-    ("KNOW34", "Late last time. Each blames the other's map."),
-    (
-        "KNOW35",
-        "We never got them home last time. They call it an adventure.",
-    ),
-    // Eel boxes.
-    ("KNOW36", "The last boxes got there kicking."),
-    ("KNOW37", "The last boxes were late, and cross."),
-    (
-        "KNOW38",
-        "The last boxes never got there. I do not say so near these.",
-    ),
-    // Lamp oil.
-    ("KNOW39", "The last drums got there in good time."),
-    ("KNOW40", "The last drums came late. Somebody lit candles."),
-    (
-        "KNOW41",
-        "The last drums never got there. Somebody is sitting in the dark.",
-    ),
-    // Timber.
-    ("KNOW42", "The last planks are part of something now."),
-    (
-        "KNOW43",
-        "The last planks came late. The carpenter whittled a spoon.",
-    ),
-    (
-        "KNOW44",
-        "The last planks never got there. The yard wrote me a long letter.",
-    ),
-    // A piano.
-    ("KNOW45", "The last one got there, and in one key."),
-    (
-        "KNOW46",
-        "The last one was late. The concert began with clapping.",
-    ),
-    ("KNOW47", "The last one never got there. They hummed."),
     // Cards.
     ("WAITS", "\x01\x1c\x02, waiting. By \x16\n\x1d\n\x1f"),
     ("RIDES", "\x01\x1c\x02, aboard. By \x16\n\x1d\n\x1f"),
     // The list of everybody aboard or waiting, soonest first.
     ("LIST_AT", "  \x16  \x01\x1c\x02, \x1f to \x1d"),
     ("LIST_ON", "  \x16  \x01\x1c\x02, aboard for \x1d"),
-    ("LIST_ONLY", "  \x16  \x01\x1c\x02, aboard, only \x1d"),
+    ("LIST_ONLY", "  \x16  \x01\x1c\x02, aboard for \x1d only"),
     ("LIST_NONE", "Nobody aboard and nobody waiting."),
     ("SHORT", "Quay"),
     ("SHORT1", "Infirmary"),
@@ -256,12 +129,20 @@ pub const LINES: &[(&str, &str)] = &[
     ("FLASH1", "Lightning: < \x01Soft\x02 >"),
     ("PAUSE1", "Back to the watch"),
     ("PAUSE2", "Start this night again"),
-    ("PAUSE3", "Leave for the title"),
+    ("PAUSE3", "Leave for the title. The watch will keep"),
+    ("RESUME", "Back to the watch, left at \x07"),
+    ("PACE", "Pace: < \x01By the card\x02 >"),
+    ("PACE1", "Pace: < \x01Kind\x02 >, half an hour more each"),
+    (
+        "ASK_PACE",
+        "Here for the puzzle, or for the people?\n  By the card: nobody can wait\n  Kind: half an hour more, never stuck",
+    ),
     (
         "AGAIN",
         "Start the night again? Tonight's log goes.\n  No, carry on\n  Yes, from eight o'clock",
     ),
     ("OPEN_MENU", "Open Water, shift \x1a. Best card \x1b"),
+    ("OPEN_FIRST", "Open Water, shift \x1a"),
     (
         "OVER",
         "Start over? The log and every star go.\n  No, keep them\n  Yes, start over",
@@ -292,9 +173,49 @@ pub const LINES: &[(&str, &str)] = &[
         "LEFT2",
         "\x01\x1c\x02, \x01\x1d\x02 and \x1a more did not get there.",
     ),
+    ("TOO_LATE", "All ashore, but too late for a star."),
+    // After a card with no star. From the second on, or at the kind pace, the
+    // way on is open.
     (
-        "TOO_LATE",
-        "All ashore, but too late for a star. Shall we take that watch again?",
+        "AFTER",
+        "What now, Dispatch?\n  Take that watch again\n  Leave it for tonight",
+    ),
+    (
+        "AFTER_ON",
+        "That was a hard one, and you stayed.\n  Take that watch again\n  Carry on from here",
+    ),
+    // What became of the two people of the spring tide, a night later.
+    (
+        "FATE_LUND",
+        "Mrs Lund has called the girl \x01Marigold\x02. After the boat, Dispatch. I had to go and look at the engine.",
+    ),
+    (
+        "FATE_LUND1",
+        "Mrs Lund's girl was born with a pier lamp for a night light. She is called \x01Marigold\x02. Yes, after us.",
+    ),
+    (
+        "FATE_LUND2",
+        "Mrs Lund's girl would not wait for us. They have called her \x01Marigold\x02 all the same. I had to go and look at the engine.",
+    ),
+    (
+        "FATE_LUND3",
+        "Mrs Lund's girl is well. I took some flowers round. She said the baker was very calm. I said I was sorry.",
+    ),
+    (
+        "FATE_BRANDT",
+        "Old Brandt is back on his stilts. He has nailed a chair to the wall, for next time.",
+    ),
+    (
+        "FATE_BRANDT1",
+        "Old Brandt is still a guest. He rebuilds their fire every morning. They let him.",
+    ),
+    (
+        "FATE_BRANDT2",
+        "Old Brandt is drying his floor. He asked what kept us. I told him. He nodded, and that was all.",
+    ),
+    (
+        "FATE_BRANDT3",
+        "Old Brandt lost the table and both chairs. He got the cat out himself. I have lent him my chair.",
     ),
     ("RECORD", "\x01Your best open-water card.\x02"),
     // Ending.
@@ -317,6 +238,10 @@ pub const LINES: &[(&str, &str)] = &[
     (
         "END3",
         "The town has asked me who the voice on the radio was. I said they would know it if they heard it.",
+    ),
+    (
+        "BABY",
+        "There is a baby down on the quay this morning. She has slept through all of it.",
     ),
     (
         "GOLD",
@@ -343,6 +268,14 @@ pub const LINES: &[(&str, &str)] = &[
         "\x01Open Water\x02 is on the title menu now. Good night, Dispatch.",
     ),
 ];
+
+/// Any message after the places, by number: these lines, then those in `echo`.
+pub fn line_at(n: usize) -> &'static str {
+    LINES.get(n).map_or_else(
+        || echo::words().nth(n - LINES.len()).expect("a line"),
+        |l| l.1,
+    )
+}
 
 /// Width of a line in pixels, codes excluded.
 pub fn width(s: &str) -> usize {

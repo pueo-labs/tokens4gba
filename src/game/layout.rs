@@ -47,9 +47,14 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("asks", 1),
     ("turned", 1),
     ("tardy", 1),
+    ("second", 1),
+    // Berths she has called wary tonight.
+    ("wary", 1),
     ("full", 1),
     ("quiet", 1),
     ("seats", 10),
+    // When each of them has to be ashore.
+    ("dues", 10),
     ("asked", 10),
     ("ev_in", 1),
     ("ev_out", 1),
@@ -127,8 +132,16 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("sv_flash", 1),
     ("sv_lit", 8),
     ("sv_extra", 1),
-    // How the last trip went for everybody in open water, two bits each.
-    ("sv_past", 1),
+    // How the last trip went for everybody in open water, four bits each, and
+    // the same for Mrs Lund and Old Brandt on the night of the spring tide.
+    ("sv_past", 2),
+    ("sv_fate", 1),
+    // 1 by the card, 2 kind, 0 if nobody has been asked.
+    ("sv_pace", 1),
+    // Watches without a star in a row: the night's number times 16, and how many.
+    ("sv_tries", 1),
+    // A watch in progress was found in the save.
+    ("kept", 1),
     ("damaged", 1),
     ("song", 1),
     // The town seen from the water.
