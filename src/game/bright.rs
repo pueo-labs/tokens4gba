@@ -75,4 +75,4 @@ pub fn fog(ends: [u32; 2]) -> [u16; 16] {
     std::array::from_fn(|i| bgr15(mix(hex(ends[0]), hex(ends[1]), i as f32 / 15.0)))
 }
 
-pub const FOG: [[u32; 2]; 2] = [[0x2c3a5c, 0xb4c2dc], [0x8494b4, 0xf0f4fc]];
+pub const FOG: [[u32; 2]; 2] = [[0x2c3a5c, 0xb4c2dc], [0x6c7c98, 0xacb6c8]];
