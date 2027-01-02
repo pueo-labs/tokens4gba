@@ -692,12 +692,22 @@ fn setting_line
 .equ ROW_PACE, 5
 .equ ROW_ON, 6
 
+@ Has anything been played yet? Nights can be behind us with nobody carried.
+@ Returns r2 = 0 if not.
+begun:
+    gld r2, sv_carried
+    gld r0, sv_night
+    orr r2, r2, r0
+    gld r0, sv_done
+    orr r2, r2, r0
+    bx lr
+
 @ Which lines the menu has today. Returns r0 = how many, in menu_rows.
 menu_build:
     push {r4, lr}
     ldr r1, =menu_rows
     mov r4, r1
-    gld r2, sv_carried
+    bl begun
     gld r0, kept
     cmp r0, #0
     movne r0, #ROW_ON
@@ -744,7 +754,8 @@ title_menu:
     ldr r0, =keep_buf + 8 + g_now - g_night_no
     ldr r0, [r0]
     setarg 4, r0
-    gld r4, sv_carried
+    bl begun
+    mov r4, r2
     bl menu_build
     mov r6, r0
     push {r0}

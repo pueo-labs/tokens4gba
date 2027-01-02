@@ -132,10 +132,10 @@ pub const LINES: &[(&str, &str)] = &[
     ("PAUSE3", "Leave for the title. The watch will keep"),
     ("RESUME", "Back to the watch, left at \x07"),
     ("PACE", "Pace: < \x01By the card\x02 >"),
-    ("PACE1", "Pace: < \x01Kind\x02 >, half an hour more each"),
+    ("PACE1", "Pace: < \x01Kind\x02 >, up to half an hour more"),
     (
         "ASK_PACE",
-        "Here for the puzzle, or for the people?\n  By the card: nobody can wait\n  Kind: half an hour more, never stuck",
+        "Here for the puzzle, or for the people?\n  By the card: nobody can wait\n  Kind: up to half an hour more, never stuck",
     ),
     (
         "AGAIN",

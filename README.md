@@ -53,8 +53,8 @@ leaves the logo area blank, so a console may not accept it as it is. See [runnin
 1. Point at a berth with the pad and press A. Choose whom it is for, and what Wren may do if it goes wrong.
 2. She answers with a plan and a time. Nothing moves until you say yes.
 3. She carries two. The card says where somebody wants to be, by when, and whether another berth would do.
-4. The clock runs while she sails. Lying still it waits. Hold R to let it run.
-5. SELECT lists everybody and keeps her log. START pauses, and leaving keeps the watch as it is.
+4. The clock runs while she sails. Lying still it waits. Hold R to let it run, and to run it faster under way.
+5. SELECT lists everybody, and left or right from there is her log. START pauses, and leaving keeps the watch as it is.
 
 A new player is asked whether they came for the puzzle or for the people. The kind
 pace gives everybody half an hour more and never bars the next night. It is in the

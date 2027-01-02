@@ -149,7 +149,7 @@ was checked by measurement.
 | B | ask to call the voyage off | back, or no |
 | L | next card at this berth | |
 | R | let time run, and run faster | |
-| SELECT | everybody, and the mate's log | the same, and back |
+| SELECT | everybody, and with left or right the mate's log | the same, and back |
 | START | pause | the same, and back |
 
 Leaving for the title keeps the watch as it stands, and so does the power going

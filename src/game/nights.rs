@@ -251,8 +251,8 @@ pub fn campaign() -> Vec<Shift> {
             "Evening, Dispatch. I am Wren, mate of the \x01Marigold\x02. I steer. You say where.",
             "Point at a berth and press \x01A\x02. Say where, and for whom. If it goes wrong, I look after them.",
             "I answer with a plan, and nothing moves until you say yes. I carry \x01two\x02 at a time.",
-            "The clock runs while we sail. Lying still, it waits: hold \x01R\x02 to run it. We go off watch at \x01one\x02.",
-            "\x01SELECT\x02 lists who needs us. \x01L\x02 turns to the next card at a berth.",
+            "The clock runs while we sail. Lying still, it waits. Hold \x01R\x02 to hurry it, either way. We go off watch at \x01one\x02.",
+            "\x01SELECT\x02 lists who needs us, and left or right from there is my log. \x01L\x02 turns to the next card at a berth.",
         ],
         "All quiet, all ashore. You have a good voice for this, Dispatch.",
         "We can do better than that, you and I.",
@@ -329,7 +329,7 @@ pub fn campaign() -> Vec<Shift> {
         f,
         &[
             "See the mud? The board on the right is the water. The \x01flats\x02 want it at blue, the \x01marsh creek\x02 at green.",
-            "I carry the tide table. If you say nothing else, I will wait for the water.",
+            "I carry the tide table. If you say nothing else, I will wait for the water, up to an hour and a half.",
             "But say \x01unless the tide shuts it\x02 and I may turn to another berth that will do for them.",
             "The berth on the card counts \x01three\x02. Another that will do counts \x01two\x02, and late counts one.",
             "Some folk do not mind where they land. Some mind very much. Read the card.",
@@ -900,7 +900,7 @@ const WHO: [(&str, u8, [&str; 5]); 16] = [
         "Nurse Pell",
         DOCTOR,
         [
-            "On shift, and never yet late.",
+            "On shift soon, and counting the minutes.",
             "Has a letter from the city. Unopened.",
             "The city wants her. She has not said.",
             "Wrote back. Will not say what.",
