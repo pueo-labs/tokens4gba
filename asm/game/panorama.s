@@ -911,8 +911,12 @@ result_start:
     movhs r2, #1
     strhs r2, [r11, #g_sv_done]
 4:
-5:  cmp r5, #0
-    movne r0, #5
+5:  gld r0, landed              @ no grin over somebody left behind
+    gld r2, nreq
+    cmp r0, r2
+    movne r0, #1
+    moveq r0, #5
+    cmp r5, #0
     moveq r0, #4
     gst r0, face
     bl card_text
