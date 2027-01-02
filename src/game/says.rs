@@ -261,9 +261,11 @@ impl<'n> Scene<'_, 'n> {
     /// Who stays aboard, the person fetched, and all who come before leave no
     /// seat for somebody waiting there.
     fn no_seat(&self, left: u8) -> bool {
-        let stay = self.h.all(Seat::Aboard).filter(|(_, r)| {
-            r.to != self.goal || r.to == EAST && !self.ashore_as(r, EAST, self.time(2))
+        let stay = self.h.all(Seat::Aboard).filter(|(i, r)| {
+            !self.ashore_as(r, self.goal, self.time(2)) || *i != self.who && r.to != self.goal
         });
+        let fetched = self.h.fare(self.who, Seat::Waiting);
+        let fetched = usize::from(fetched.is_some_and(|r| r.from == self.goal));
         let first = self
             .h
             .all(Seat::Waiting)
@@ -273,7 +275,7 @@ impl<'n> Scene<'_, 'n> {
                 .h
                 .fare(left, Seat::Waiting)
                 .is_some_and(|r| r.from == self.goal)
-            && stay.count() + 1 + first.count() >= 2
+            && stay.count() + fetched + first.count() >= 2
     }
 
     fn nowhere_else(&self) -> bool {
@@ -585,14 +587,14 @@ pub static SAYS: &[Line] = &[
 
     // Is there a seat, and whom does it leave behind?
     say("SEATS", "NO_SEAT_IF", F_FULL | F_K4, F_NO,
-        "No seat for \x03 unless somebody steps off there.",
+        "No seat, unless somebody steps off there.",
         |s| s.waits_there() && s.h.all(Seat::Aboard).count() == 2
             && s.h.all(Seat::Aboard).any(|(i, _)| s.ashore(i, s.goal, s.time(2)))),
     say("SEATS", "NO_SEAT", F_FULL, F_NO,
-        "I have no seat for \x03 yet.",
+        "I have no seat yet.",
         |s| s.waits_there() && s.h.all(Seat::Aboard).count() == 2
             && !s.h.all(Seat::Aboard).any(|(i, _)| s.ashore(i, s.goal, s.time(2)))),
-    say("SEATS", "NO_SEAT_REST", F_K1 | F_K2, F_NO | F_TURN | F_ABOARD,
+    say("SEATS", "NO_SEAT_REST", F_K1 | F_K2, F_NO | F_TURN,
         "No seat then for \x1d or the rest.",
         |s| s.no_seat(s.place(1)) && s.h.all(Seat::Waiting).any(|(i, _)| {
             i > s.place(1) && s.no_seat(i)
@@ -1045,7 +1047,8 @@ fn plan_facts(h: &Harbor, mate: &Mate) -> (u32, [u32; 8]) {
         set(full, F_FULL);
         set(full && h.all(Seat::Aboard).any(|(_, r)| ashore(r)), F_K4);
         let (w, l) = warnings(h, o.serve, o.place, p.place, p.eta);
-        f |= w;
+        // No seat comes before whether she may turn.
+        f = f & !if full { F_LEAVE } else { 0 } | w;
         late = l;
     }
     let mut other = p.other;
@@ -1061,11 +1064,17 @@ fn plan_facts(h: &Harbor, mate: &Mate) -> (u32, [u32; 8]) {
             f |= if other != NOWHERE { F_K3 } else { 0 };
         }
     }
-    if p.verdict != REFUSE && h.fare(o.serve, Seat::Waiting).is_some() {
+    let fetch = h.fare(o.serve, Seat::Waiting).is_some();
+    if fetch && p.verdict != REFUSE || p.verdict == GO || p.verdict == HOLD && o.unless == CLEAR {
         let mut left = left_behind(h, o.serve, p.place, p.eta);
-        other = left.next().unwrap_or(NOBODY);
-        f |= if other != NOBODY { F_K1 } else { 0 };
-        f |= if left.next().is_some() { F_K2 } else { 0 };
+        if let Some(i) = left.next() {
+            // That comes before what else would do.
+            f = f & !(F_LEAVE | F_OTHER | F_K2 | F_K3) | F_K1;
+            f |= if left.next().is_some() { F_K2 } else { 0 };
+            other = i;
+        } else if fetch {
+            other = NOBODY;
+        }
     }
     let args = [
         o.place.into(),
@@ -1116,16 +1125,17 @@ fn no_landing(h: &Harbor) -> Option<(u8, u8)> {
     own.then_some((why, r.to))
 }
 
-/// Who would still be waiting there after this person has come aboard? Only
-/// those whose own berth it is are sure to get off.
+/// Who would still be waiting there after this person has come aboard, or has
+/// got off? Of the others only those whose own berth it is are sure to get off.
 fn left_behind(h: &Harbor, serve: u8, place: u8, eta: u16) -> impl Iterator<Item = u8> {
-    let off = |r: &Request| r.to == place && h.lands(r, place, eta).is_ok();
-    let stay = h.all(Seat::Aboard).filter(|(_, r)| !off(r)).count();
+    let off = |i: u8, r: &Request| (i == serve || r.to == place) && h.lands(r, place, eta).is_ok();
+    let stay = h.all(Seat::Aboard).filter(|(i, r)| !off(*i, r)).count();
     let others = h
         .all(Seat::Waiting)
         .filter(move |(i, r)| *i != serve && r.from == place);
     // With no seat for the person served, that is the thing to say.
-    let free = (SEATS - stay).checked_sub(1).unwrap_or(MAX_REQUESTS);
+    let fetch = usize::from(h.fare(serve, Seat::Waiting).is_some());
+    let free = (SEATS - stay).checked_sub(fetch).unwrap_or(MAX_REQUESTS);
     others.skip(free).map(|f| f.0)
 }
 
@@ -1165,11 +1175,15 @@ impl Mate {
         } else {
             let (mut f, mut args) = (f, args);
             opens(h, &mut f, &mut args);
-            let topics = ["CAUSE", "OPENS", "PLAN", "NOTE", "SEATS"];
+            let mut topics = &["CAUSE", "OPENS", "PLAN", "NOTE", "SEATS"][..];
+            // Late, and somebody left: there is no room for why she waits.
+            if f & (F_WAIT | F_LATE) == F_WAIT | F_LATE && f & (F_K1 | F_FULL) != 0 {
+                topics = &topics[1..];
+            }
             if p.verdict == GO && f & F_WARY != 0 {
                 self.wary |= 1 << h.put.place;
             }
-            self.speech(&topics, f, args, h.put.serve, 0)
+            self.speech(topics, f, args, h.put.serve, 0)
         };
         told.goal = p.place;
 

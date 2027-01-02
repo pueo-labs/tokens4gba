@@ -12,7 +12,7 @@ use ferry::game::echo;
 use ferry::game::nights::{campaign, open_water};
 use ferry::game::rules::*;
 use ferry::game::says::*;
-use ferry::game::text::{LINES, line_at};
+use ferry::game::text::{LINES, line_at, width, wrap};
 use std::collections::BTreeMap;
 use support::{Dice, wild_night};
 
@@ -197,6 +197,33 @@ impl Play<'_> {
         }
     }
 
+    /// An answer about a voyage has to fit the panel whole, for the last thing
+    /// she says is whom she leaves behind. Names of many widths take turns.
+    fn fits(&mut self, s: &Speech) {
+        const NAMES: [&str; 8] = [
+            "the Misses Lund",
+            "the baker's flour",
+            "the night porter",
+            "Brother Anselm",
+            "Nurse Pell",
+            "Keeper Ede",
+            "timber",
+            "mail",
+        ];
+        if !s.lies(&self.h, &self.mate).is_empty() {
+            return; // and its blanks may hold anything
+        }
+        let turn = self.heard.lines as usize;
+        let text = support::words(s, &|v| NAMES[(turn + v as usize) % NAMES.len()].into());
+        // The round A key sits over the end of the third line.
+        let (room, key) = (189, 18);
+        let lines = wrap(&text, room);
+        let last = lines.get(2).map_or(0, |l| width(l.trim_end()));
+        if lines.len() > 3 || last > room - key {
+            self.wrong("an answer the panel cannot hold".into());
+        }
+    }
+
     /// What is happening to somebody, if it ended here and now.
     fn trip(&self, i: u8) -> Trip {
         let (h, r) = (&self.h, &self.h.night.requests[i as usize]);
@@ -221,6 +248,7 @@ impl Play<'_> {
             self.wrong("an answer without words".into());
         }
         self.hear(&told);
+        self.fits(&told);
         log.iter().for_each(|l| self.hear(l));
         if !yes || self.h.plan.verdict == REFUSE {
             return;
@@ -595,7 +623,7 @@ fn line<'a>(book: &'a mut [Line], name: &str) -> &'a mut Line {
 #[test]
 fn a_false_line_is_caught() {
     type Plant = (&'static str, Vec<Line>, &'static str);
-    let plants: [Plant; 11] = [
+    let plants: [Plant; 12] = [
         (
             "an hour given for the tide, when fog has the last word",
             with(|b| b.retain(|l| l.name != "OPENS_FOG")),
@@ -656,6 +684,13 @@ fn a_false_line_is_caught() {
             "a seat promised with two aboard",
             with(|b| line(b, "NO_SEAT").need = F_FETCH),
             "NO_SEAT is false",
+        ),
+        (
+            "too many words about a seat",
+            with(|b| {
+                line(b, "NO_SEAT_IF").text = "No seat for \x03 unless somebody steps off there."
+            }),
+            "an answer the panel cannot hold",
         ),
     ];
     for (what, book, want) in plants {

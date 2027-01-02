@@ -299,9 +299,15 @@ plan_facts:
     cmp r6, #REFUSE
     beq 8f
     gld r7, p_place             @ where the plan goes
-    cmp r8, #WAITING
-    bleq left_behind
-    cmp r8, #ABOARD
+    cmp r8, #WAITING            @ for somebody aboard, only if nothing else needs
+    beq 23f                     @ argument 1
+    cmp r6, #HOLD
+    gldeq r0, a_unless
+    cmpeq r0, #CLEAR
+    cmpne r6, #GO
+    bne 24f
+23: bl left_behind
+24: cmp r8, #ABOARD
     bne 3f
     ldrb r0, [r4, #1]
     cmp r0, r7
@@ -333,6 +339,7 @@ plan_facts:
     orr r9, r9, #F_K4           @ or they could step off
 41: next_request 4b
     orr r9, r9, #F_FULL
+    bic r9, r9, #F_LEAVE        @ that comes before whether I may turn
 5:  gst r9, facts
     gld r0, a_serve
     gld r1, a_place
@@ -381,18 +388,23 @@ elsewhere:
 9:  pop {r4-r7, lr}
     bx lr
 
-@ Who would still be waiting at berth r7 once the person served has come aboard?
-@ Only those bound for it are sure to get off. Adds to the facts in r9 and sets
-@ argument 1.
+@ Who would still be waiting at berth r7 once the person served has come aboard,
+@ or has got off? r8 = where that person is. Of the others only those bound for
+@ it are sure to get off. Adds to the facts in r9 and sets argument 1. That news
+@ comes before what else would do.
 left_behind:
     push {r4-r6, r8, lr}
-    mov r8, #1                  @ seats left
+    cmp r8, #WAITING
+    moveq r8, #1                @ seats left
+    movne r8, #2
     each_request
 1:  ldr r0, [r5]
     cmp r0, #ABOARD
     bne 2f
-    ldrb r0, [r4, #1]
-    cmp r0, r7
+    gld r0, a_serve
+    cmp r0, r6
+    ldrbne r0, [r4, #1]
+    cmpne r0, r7
     subne r8, r8, #1
     bne 2f
     gld r0, p_eta
@@ -417,6 +429,9 @@ left_behind:
     cmn r8, #1
     orrne r9, r9, #F_K2         @ and not the only one
     bne 9f
+    bic r9, r9, #F_LEAVE
+    bic r9, r9, #F_OTHER
+    bic r9, r9, #F_K2 | F_K3
     orr r9, r9, #F_K1
     ldrh r0, [r4, #10]
     setarg 1, r0
@@ -529,9 +544,15 @@ fn say_plan
     bl say_on
     mov r0, #T_WARN
     b 2f
-3:    bl opens
+3:  bl opens
+    gld r0, facts               @ late, and somebody left: no room for why she
+    tst r0, #F_K1 | F_FULL      @ waits
+    tstne r0, #F_WAIT
+    tstne r0, #F_LATE
+    bne 4f
     mov r0, #T_CAUSE
     bl say_on
+4:
     mov r0, #T_OPENS
     bl say_on
     mov r0, #T_PLAN
