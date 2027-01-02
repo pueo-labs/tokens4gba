@@ -8,11 +8,11 @@ mod support;
 
 use ferry::emu::{self, Core, Picture};
 use ferry::game::layout::{MODES, SCENES, index, offset};
-use ferry::game::nights::{Act, Shift, campaign as nights, open_water, solve};
+use ferry::game::nights::{Act, Shift, campaign as nights, open_water, replay, solve};
 use ferry::game::robot::{Player, campaign, field, tap};
 use ferry::game::rules::*;
 use ferry::game::save::{COPY, Save};
-use ferry::game::says::{Mate, Speech};
+use ferry::game::says::{Mate, Speech, remember};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -174,7 +174,9 @@ fn a_wrong_chart_is_caught(t: &Table) {
 }
 
 fn an_open_water_shift(t: &Table) {
-    let save = Save::at_night(8);
+    let mut save = Save::at_night(8);
+    let past = 0x6db6_db6d;
+    save.set("sv_past", past);
     let mut p = Player {
         core: t.menu(Some(&save.image())),
         watch: Box::new(|_| {}),
@@ -185,12 +187,17 @@ fn an_open_water_shift(t: &Table) {
     idle(&mut p.core, 60);
     assert_eq!(field(&p.core, "scene"), scene("BRIEF"));
     let shift = &open_water()[0];
-    let (best, orders) = solve(&shift.night, 120);
+    let mut orders = solve(&shift.night, 120).1;
+    orders.truncate(4);
+    let end = replay(&shift.night, &orders).0;
     p.night(&shift.night, &orders).unwrap();
     idle(&mut p.core, 200);
     let after = Save::read(&p.core.save()).expect("a saved log");
     assert_eq!(after.get("sv_open"), 1, "the next shift is up");
-    assert_eq!(after.get("sv_best"), u32::from(best));
+    assert_eq!(after.get("sv_best"), u32::from(end.points));
+    assert_eq!(after.get("sv_past"), remember(past, &end), "who got where");
+    let left = end.seats.iter().filter(|s| **s != Seat::Done).count();
+    assert!(left > 0 && end.points > 0);
     assert!(after.get("sv_turn") > save.get("sv_turn"));
 }
 
@@ -227,7 +234,12 @@ fn a_torn_save_costs_one_night_at_most(t: &Table) {
         torn[COPY + cut..COPY + 200].fill(0xff);
         let c = t.menu(Some(&torn));
         assert_eq!(field(&c, "sv_night"), 2, "cut at {cut}");
-        assert_eq!(field(&c, "page"), 1);
+        assert_eq!(field(&c, "page"), 3, "the player is told");
+        assert!(
+            panel(&c).starts_with("One copy of the log"),
+            "{}",
+            panel(&c)
+        );
     }
     // One wrong bit anywhere is enough.
     let mut flipped = ram.clone();
@@ -237,6 +249,7 @@ fn a_torn_save_costs_one_night_at_most(t: &Table) {
     flipped[60] ^= 4;
     let c = t.menu(Some(&flipped));
     assert_eq!((field(&c, "sv_night"), field(&c, "page")), (0, 3));
+    assert!(!panel(&c).starts_with("One copy"), "{}", panel(&c));
     drop(c);
     // The same if what went is the mark that says whose log it is.
     let mut unmarked = ram.clone();
@@ -494,10 +507,14 @@ fn plain(s: &str) -> String {
 fn careless<'a>(
     s: &'a Shift,
     busy: bool,
+    past: u32,
     d: &mut Dice,
 ) -> (Vec<(u16, Act)>, Vec<String>, Harbor<'a>) {
     let mut h = Harbor::new(&s.night);
-    let mut mate = Mate::default();
+    let mut mate = Mate {
+        past,
+        ..Mate::default()
+    };
     let (mut acts, mut said) = (Vec::new(), Vec::new());
     let name = |i: u32| {
         let fare = s.fares.get(i as usize);
@@ -553,7 +570,7 @@ fn news(h: &mut Harbor, mate: &mut Mate, hear: &mut dyn FnMut(Speech)) {
         let speech = mate.tells(h, *e, i + 1 == events.len());
         let stops = match *e {
             Event::Muses => false,
-            Event::Comes(p) | Event::Frees(p) => {
+            Event::Frees(p) => {
                 h.order.place == p
                     || h.dest == p
                     || h.all(Seat::Aboard).any(|(_, r)| r.to == p)
@@ -579,12 +596,16 @@ fn every_claim_on_the_radio_is_true(t: &Table) {
     let mut endings = [0; 4];
     for (n, s) in all.iter().enumerate() {
         for round in 0..3 {
-            let (orders, want, h) = careless(s, round > 0, &mut d);
+            // In open water, each round brings other memories.
+            let past = [0, 0x5555_5555, 0xe4e4_e4e4][round] * u32::from(n >= 8);
+            let (orders, want, h) = careless(s, round > 0, past, &mut d);
             // What is heard.
             let mut save = Save::at_night(n.min(8) as u32);
             save.set("sv_open", n.saturating_sub(8) as u32);
+            save.set("sv_past", past);
             let heard = RefCell::new(Vec::<(u32, String)>::new());
-            let mut done = true;
+            // A question is there all at once, so look for a new end as well.
+            let (mut done, mut end) = (true, 0);
             let mut core = t.menu(Some(&save.image()));
             if n >= 8 {
                 tap(&mut core, emu::DOWN);
@@ -599,10 +620,13 @@ fn every_claim_on_the_radio_is_true(t: &Table) {
                         && ["TOLD", "PLAN", "ASK"]
                             .map(mode)
                             .contains(&field(c, "mode"));
-                    if now && !done && (told || here == scene("RESULT")) {
+                    if now
+                        && (!done || end != field(c, "t_ptr"))
+                        && (told || here == scene("RESULT"))
+                    {
                         heard.borrow_mut().push((here, panel(c)));
                     }
-                    done = now;
+                    (done, end) = (now, field(c, "t_ptr"));
                 }),
                 pads: Vec::new(),
             };
@@ -627,7 +651,9 @@ fn every_claim_on_the_radio_is_true(t: &Table) {
                 .expect("a card");
             let got: Vec<&String> = heard[..split].iter().map(|h| &h.1).collect();
             for (i, w) in want.iter().enumerate() {
-                assert_eq!(got.get(i), Some(&w), "{} round {round}, line {i}", s.title);
+                let near = &got[i.saturating_sub(4).min(got.len())..(i + 3).min(got.len())];
+                let at = format!("{} round {round}, line {i}, after {near:#?}", s.title);
+                assert_eq!(got.get(i), Some(&w), "{at}");
             }
             assert_eq!(got.len(), want.len(), "{}: {got:?}", s.title);
             lines += got.len();
