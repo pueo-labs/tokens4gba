@@ -26,6 +26,9 @@ struct Bus<'a> {
     cart: &'a Cart,
     iwram: Vec<u8>,
     ewram: Vec<u8>,
+    sram: Vec<u8>,
+    /// Every byte written to the save, in order.
+    saved: Vec<(u32, u8)>,
 }
 
 impl Memory for Bus<'_> {
@@ -34,6 +37,7 @@ impl Memory for Bus<'_> {
             2 => self.ewram[(a & 0x3ffff) as usize],
             3 => self.iwram[(a & 0x7fff) as usize],
             8 => self.cart.rom[(a & 0x1ff_ffff) as usize],
+            0xe => self.sram[(a & 0x7fff) as usize],
             _ => panic!("read from {a:08x}"),
         }
     }
@@ -47,7 +51,11 @@ impl Memory for Bus<'_> {
         match a >> 24 {
             2 => self.ewram[(a & 0x3ffff) as usize] = v,
             3 => self.iwram[(a & 0x7fff) as usize] = v,
-            4 | 0xe => {}
+            4 => {}
+            0xe => {
+                self.sram[(a & 0x7fff) as usize] = v;
+                self.saved.push((a & 0x7fff, v));
+            }
             _ => panic!("the crew agent wrote to {a:08x}"),
         }
     }
@@ -82,6 +90,8 @@ impl Arm<'_> {
                 cart,
                 iwram,
                 ewram: vec![0; 0x40000],
+                sram: vec![0xff; 0x8000],
+                saved: Vec::new(),
             },
             steps: 0,
         }
@@ -1328,4 +1338,36 @@ fn a_sealed_harbor_cannot_be_won() {
     let mut night = campaign().remove(1).night;
     night.taken = [127; TABLE];
     assert_eq!(solve(&night, 60).0, 0);
+}
+
+/// The power can go after any byte of a watch that is being kept. Then it is not
+/// gone on with, and not passed over in silence either.
+#[test]
+fn a_watch_cut_short_is_missed() {
+    let mut arm = Arm::new();
+    let mut kept = |sram: &[u8]| {
+        arm.bus.sram.copy_from_slice(sram);
+        arm.call("keep_read");
+        arm.get("kept")
+    };
+    let mut pen = Arm::new();
+    assert_eq!(kept(&pen.bus.sram), 0, "a new cartridge");
+    for round in 1..3 {
+        pen.set("now", 40 * round);
+        let mut sram = pen.bus.sram.clone();
+        pen.bus.saved.clear();
+        pen.call("keep_store");
+        let writes = std::mem::take(&mut pen.bus.saved);
+        for (i, (at, byte)) in writes.iter().enumerate() {
+            sram[*at as usize] = *byte;
+            let last = i + 1 == writes.len();
+            // All of the name and both ends, and now and then between.
+            if i < 16 || i + 16 > writes.len() || i % 97 == 0 {
+                let want = if last { 1 } else { 2 };
+                assert_eq!(kept(&sram), want, "byte {i} of {}", writes.len());
+            }
+        }
+    }
+    pen.call("keep_clear");
+    assert_eq!(kept(&pen.bus.sram), 0, "put an end to");
 }

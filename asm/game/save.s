@@ -198,10 +198,15 @@ keep_sum:
 
 fn keep_store
     push {lr}
-    bl keep_clear
-    ldr r1, =KEEP_AT + 4
-    mov r0, #UNFINISHED
-    strb r0, [r1]
+    mov r1, #0
+    gst r1, kept
+    ldr r0, =KEEP_AT + 4
+    mov r2, #UNFINISHED
+1:  strb r2, [r0], #1
+    mov r2, #0
+    add r1, r1, #1
+    cmp r1, #4
+    blo 1b
     ldr r0, =keep_buf + 8
     add r1, r11, #g_night_no
     ldr r2, =KEEP_BYTES
