@@ -21,14 +21,15 @@ You give her a berth, a person and an exception.
 The person is whom she looks after when the plan breaks. She turns only to a
 berth where they can land at the minute she would get there. If there is none,
 she waits or stops, and says so before you agree: "If not, Fort Isle would do
-for Nell" or "I can reach nowhere else for Ede, mind". The exception is leave.
+for Nell" or "I can reach
+nowhere else that would do". The exception is leave.
 Without it she never turns to another berth, she asks.
 
 ## Who may land
 
 One rule, for a direct order and for a turn by leave. People may land at the
 berth on their card, or at any other berth that serves their need, unless the
-card says "nowhere else". East Pier is kept for the medic. Cargo may use it only
+card says only that one will do. East Pier is kept for the medic. Cargo may use it only
 while Town Quay is under water. Each card's second line is written from the rule
 by the build, and a test compares every card with every berth, dry and flooded.
 

@@ -145,7 +145,10 @@ fn every_line_fits_the_panel_at_its_widest() {
     for topics in speeches.into_iter().chain(single) {
         for s in follow(topics) {
             ways += 1;
-            check(fill(&s, [name, "", "", ""]), WITH_FACE, true);
+            // A shorter name can break a line in a worse place than a longer one.
+            for name in &names {
+                check(fill(&s, [name, "", "", ""]), WITH_FACE, true);
+            }
         }
     }
     println!("{ways} ways to speak");
