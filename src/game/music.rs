@@ -484,13 +484,39 @@ pub fn songs() -> Vec<Song> {
         12,
         &mut rows,
     );
-    for (voice, drums) in [(REED, ""), (BELL, "K.....s..s..")] {
+    // Out past the breakwater: the relative major, and a tune that opens up.
+    let wide = [
+        ["F2", "A3", "C4", "E4"],
+        ["E2", "G3", "C4", "E4"],
+        ["D2", "F3", "A3", "D4"],
+        ["Bb1", "F3", "Bb3", "D4"],
+        ["A1", "F3", "A3", "C4"],
+        ["G2", "Bb3", "D4", "F4"],
+        ["Bb1", "G3", "Bb3", "E4"],
+        ["A1", "G3", "C#4", "E4"],
+    ];
+    let roads = "C5 - - - - - F5 - - E5 - - | G5 - - - - - E5 - - C5 - - \
+         | D5 - - - - - F5 - - A5 - - | Bb5 - - A5 - - F5 - - D5 - - \
+         | C5 - - - - - A4 - - C5 - - | D5 - - - - - G5 - - F5 - - \
+         | E5 - - D5 - - C5 - - Bb4 - - | A4 - - - - - C#5 - - x - -";
+    // The way back in: long notes over a low bell.
+    let home = "D5 - - - - - - - - A4 - - | F5 - - - - - - - - x - - \
+         | G5 - - - - - - - - D5 - - | E5 - - - - - C#5 - - x - -";
+    let soft = "K.....s..s..";
+    for (chords, tune, voice, comp, drums) in [
+        (&dark[..], tune, REED, "0.1.2.1.2.1.", ""),
+        (&dark[..], tune, BELL, "0.1.2.1.2.1.", soft),
+        (&wide[..], roads, REED, "x.....x.....", soft),
+        (&dark[..4], home, BELL, "0...1...2...", ""),
+        (&wide[..], roads, BELL, "0.1.2.1.2.1.", soft),
+        (&dark[..], tune, REED, "X.....x..x..", "K..h..s..h.."),
+    ] {
         play(
             &Part {
-                chords: &dark,
+                chords,
                 lead: tune,
                 bass: "1.....5.....",
-                comp: "0.1.2.1.2.1.",
+                comp,
                 drums,
                 upper: KEYS,
                 voice,
