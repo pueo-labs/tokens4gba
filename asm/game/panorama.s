@@ -1061,6 +1061,7 @@ result_start:
     cmp r0, r2
     bls 4f
     gst r0, sv_best
+    gset card, 1                @ the names come after it
     ldr r1, =M_RECORD
     b 5f
 3:  cmp r5, #0
@@ -1264,7 +1265,18 @@ card_text:
     ldrhne r0, [r4, r2]
     ldreq r0, =M_TOO_LATE
     b 8f
-1:  mov r8, #0                  @ name who did not
+1:  bl name_left
+    b 7f
+8:  bl expand
+7:  bl speak_buffer
+    pop {r4-r8, lr}
+    bx lr
+
+@ Write at r1 who did not get there. Returns r1 at the end.
+name_left:
+    push {r4-r8, lr}
+    mov r7, #1
+    mov r8, #0
     push {r1}
     each_request
 2:  ldr r0, [r5]
@@ -1292,9 +1304,29 @@ card_text:
     movgt r8, #3
     ldr r0, =M_LEFT - 1
     add r0, r0, r8
-8:  bl expand
-    bl speak_buffer
+    bl expand
     pop {r4-r8, lr}
+    bx lr
+
+@ After a best card in open water, a page for the names it had no room for.
+@ Returns r0 = 0 if there is nothing to say.
+best_but:
+    push {r7, lr}
+    gld r0, card
+    cmp r0, #1
+    movne r0, #0
+    bne 9f
+    gset card, 2
+    bl who_called
+    gld r1, landed
+    subs r0, r0, r1
+    beq 9f
+    gset face, 4
+    ldr r1, =words_buf
+    bl name_left
+    bl speak_buffer
+    mov r0, #1
+9:  pop {r7, lr}
     bx lr
 
 @ What Wren says after a card with no star. She knows if the light is back.
@@ -1417,9 +1449,13 @@ result_step:
     sfx yes
     gld r0, open
     cmp r0, #0
-    movne r0, #SC_TITLE
-    bne 8f
-    bl one_left                 @ first a word about whoever did not get there
+    beq 12f
+    bl best_but
+    cmp r0, #0
+    bne 9f
+    mov r0, #SC_TITLE
+    b 8f
+12: bl one_left                 @ first a word about whoever did not get there
     cmp r0, #0
     bne 9f
     gld r0, leg
