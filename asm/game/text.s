@@ -106,12 +106,26 @@ expand:
     cmp r0, #0x20
     bhs 2f
     cmp r0, #0x10
-    strblo r0, [r1], #1
-    blo 1b
-    and r2, r0, #3
-    add r2, r11, r2, lsl #2
+    andhs r2, r0, #3            @ r2 = which argument, r0 = what it is
+    andhs r0, r0, #0x0c
+    bhs 13f
+    cmp r0, #3                  @ 1 and 2 color the words, 10 is a new line
+    blo 11f
+    cmp r0, #10
+    beq 11f
+    cmp r0, #7                  @ 3 to 6: messages 4 to 7
+    addlo r2, r0, #1
+    movlo r0, #0x0c
+    blo 13f
+    sub r2, r0, #3              @ 7, 8, 9 and 11: times 4 to 7
+    cmp r2, #8
+    moveq r2, #7
+    mov r0, #4
+    b 13f
+11: strb r0, [r1], #1
+    b 1b
+13: add r2, r11, r2, lsl #2
     ldr r5, [r2, #g_arg]
-    and r0, r0, #0x0c
     add pc, pc, r0, lsl #1
     nop
     mov r0, r5                  @ 0x10: a place, which is message 0 to 6

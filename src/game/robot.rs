@@ -1,7 +1,7 @@
 //! Drive the finished cartridge in a full emulator core.
 
 use super::layout::{MODES, SCENES, index, offset};
-use super::nights::{campaign as campaign_nights, solve};
+use super::nights::{Act, campaign as campaign_nights, solve};
 use super::rules::{AT, Harbor, Night, Order, PLACES, Seat};
 use crate::emu::{self, Core};
 use std::path::Path;
@@ -227,16 +227,24 @@ impl Player<'_> {
     /// Give one order through the slip and say yes to the plan.
     fn order(&mut self, near: &[[u8; 4]], o: Order) -> Result<(), String> {
         self.point(near, o.place.into());
+        // A message on the panel takes the first press.
+        self.wait_for("toast", 0, emu::A)?;
+        self.step(0);
+        self.step(0);
         self.tap(emu::A);
-        for (name, v, next) in [("a_why", o.why, emu::DOWN), ("a_unless", o.unless, emu::A)] {
-            for _ in 0..4 {
+        for (name, v, next) in [
+            ("a_serve", o.serve, emu::DOWN),
+            ("a_unless", o.unless, emu::A),
+        ] {
+            for _ in 0..8 {
                 if self.get(name) != u32::from(v) {
                     self.tap(emu::RIGHT);
                 }
             }
             self.tap(next);
         }
-        self.wait_for("mode", index(&MODES, "PLAN"), 0)?;
+        self.wait_for("mode", index(&MODES, "PLAN"), 0)
+            .map_err(|e| format!("{o:?} at minute {}: {e}", self.get("now")))?;
         // Hear the plan out, then accept it.
         for _ in 0..90 {
             self.step(0);
@@ -245,7 +253,7 @@ impl Player<'_> {
     }
 
     /// Play the night on screen with a list of orders.
-    pub fn night(&mut self, night: &Night, orders: &[(u16, Order)]) -> Result<u64, String> {
+    pub fn night(&mut self, night: &Night, orders: &[(u16, Act)]) -> Result<u64, String> {
         let near = near_table();
         let mut h = Harbor::new(night);
         let mut orders = orders.iter().peekable();
@@ -269,13 +277,30 @@ impl Player<'_> {
                 self.tap(emu::A);
                 continue;
             }
+            if mode == index(&MODES, "ASK") {
+                // Somebody could get off here. The list says who does.
+                let who = self.get("ask_who") as u8;
+                let yes = matches!(orders.peek(), Some((at, Act::LetOff(i))) if *at == h.now && *i == who);
+                if yes {
+                    self.tap(emu::DOWN);
+                    orders.next();
+                }
+                self.tap(emu::A);
+                h.answer(who, yes);
+                continue;
+            }
             let heard = self.get("ev_in") == self.get("ev_out");
             if mode != index(&MODES, "ROAM") || !heard {
                 self.step(0);
                 continue;
             }
+            // Lying still, the clock only runs while R is held.
+            let still = h.left == 0 || h.next == h.node;
             match orders.peek() {
-                Some((at, o)) if *at <= h.now => {
+                Some((at, act)) if *at <= h.now => {
+                    let Act::Give(o) = act else {
+                        return Err(format!("nobody was asked at minute {at}"));
+                    };
                     if *at < h.now {
                         return Err(format!("missed the order for minute {at} at {}", h.now));
                     }
@@ -288,13 +313,12 @@ impl Player<'_> {
                     orders.next();
                 }
                 // Get the pointer ready, and let empty time run fast.
-                Some((at, o)) => {
-                    if self.get("cursor") != u32::from(o.place) && h.now + 3 < *at {
-                        self.point(&near, o.place.into());
-                    } else {
-                        self.step(if h.now + 8 < *at { emu::R } else { 0 });
-                    }
+                Some((at, Act::Give(o)))
+                    if self.get("cursor") != u32::from(o.place) && h.now + 3 < *at =>
+                {
+                    self.point(&near, o.place.into());
                 }
+                Some((at, _)) => self.step(if still || h.now + 8 < *at { emu::R } else { 0 }),
                 None => self.step(emu::R),
             }
         }

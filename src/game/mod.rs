@@ -16,6 +16,7 @@ pub mod people;
 pub mod robot;
 pub mod rules;
 pub mod save;
+pub mod says;
 pub mod scene;
 pub mod sprites;
 pub mod text;

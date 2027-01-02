@@ -57,7 +57,7 @@ play_start:
     gst r0, mode
     gst r0, heading
     gst r0, scroll
-    gst r0, a_why
+    gst r0, box_mode
     mvn r1, #0
     gst r1, shown
     mov r0, #20
@@ -120,22 +120,14 @@ play_step:
     bx lr
 
 play_modes:
-    .word roam, slip, think, plan, told, read_log, pause, wind_up, people
+    .word roam, slip, think, plan, told, read_log, pause, wind_up, people, asked
 .ltorg
 
 @ Speak in the panel for a while without stopping the clock. r0 = message.
 toast:
     push {lr}
     bl speak
-    gset toast, 130
-    pop {lr}
-    bx lr
-
-@ Say something the player has to hear. Time waits until they press A.
-announce:
-    push {lr}
-    bl speak
-    gset mode, MD_TOLD
+    gset toast, TOAST
     pop {lr}
     bx lr
 
@@ -153,21 +145,19 @@ roam:
     bne 7f
     gld r0, keys                @ hold R to let time pass, and pass faster
     tst r0, #KEY_R
+    movne r2, #4
+    movne r0, #0
+    gstne r0, scroll
+    bne 11f
+    bl under_way                @ else it runs only while she sails, and not
+    cmp r0, #0                  @ for a moment after you point
+    beq 12f
+    gld r0, scroll
+    cmp r0, #0
+    bne 12f
     mov r2, #1
-    beq 11f
-    mov r2, #4
-    mov r0, #0
-    gst r0, scroll
-    gld r1, toast
+11: gld r1, fade_dir
     cmp r1, #0
-    gst r0, toast
-    mvnne r0, #0
-    strne r0, [r11, #g_shown]
-11: gld r0, scroll              @ time waits while you point and read
-    gld r1, toast
-    orr r0, r0, r1
-    gld r1, fade_dir
-    orrs r0, r0, r1
     bne 12f
     gld r0, sub
     add r0, r0, r2
@@ -220,11 +210,15 @@ roam:
     gld r0, dest
     cmp r0, #NOWHERE
     beq 9f
-    gset dest, NOWHERE
-    sfx no
-    gset face, 1
-    ldr r0, =M_HALTS
-    bl announce
+    sfx tick                    @ a voyage is not called off by one slip
+    gset mode, MD_ASK
+    gset ask_kind, 1
+    gset row, 1
+    mov r0, #0
+    gst r0, face
+    gst r0, top
+    say BELAY
+    gset t_speed, 255
     b 9f
 31: gset toast, 1
     b 8f
@@ -235,13 +229,7 @@ roam:
     b 9f
 6:  tst r4, #KEY_START
     beq 8f
-    gset mode, MD_PAUSE
-    mov r0, #0
-    gst r0, row
-    gst r0, top
-    gst r0, page
-    sfx tick
-    bl pause_menu
+    bl open_pause
     b 9f
 7:  gset mode, MD_DONE
     mov r0, #SC_RESULT
@@ -249,6 +237,17 @@ roam:
     b 9f
 8:  bl cards
 9:  pop {r4, r5, lr}
+    bx lr
+
+@ Returns r0 = 1 while she is sailing. At anchor or at a berth she is not.
+fn under_way
+    gld r0, left
+    cmp r0, #0
+    bxeq lr
+    gld r0, node
+    gld r1, next
+    subs r0, r0, r1
+    movne r0, #1
     bx lr
 
 @ When the radio is quiet, show what is known about the chosen berth.
@@ -306,13 +305,17 @@ cards:
     ldrne r0, =M_RIDES
     b 7f
 6:  gld r0, cursor
+    bl say_berth
+    cmp r0, #0
+    bne 71f
+    gld r0, cursor
     setarg 0, r0
     ldr r1, =M_PLACE
     add r1, r1, r0
     setarg 1, r1
     ldr r0, =M_NOTE
 7:  bl speak
-    gset t_speed, 3
+71: gset t_speed, 3
 9:  pop {r4-r8, lr}
     bx lr
 
@@ -351,249 +354,12 @@ fn log_add
     pop {r4, lr}
     bx lr
 
-@ Tell the player what the clock has done, one thing at a time.
-radio:
-    push {r4-r7, lr}
-    gld r0, ev_out
-    and r2, r0, #31
-    add r2, r11, r2, lsl #2
-    ldr r4, [r2, #g_ev]
-    and r5, r4, #255
-    add r0, r0, #1
-    gst r0, ev_out
-    mov r6, r4, lsl #16
-    mov r6, r6, lsr #24         @ first detail
-    mov r7, r4, lsr #16         @ second detail
-    gset face, 1
-    ldr r1, =radio_kinds
-    ldr r1, [r1, r5, lsl #2]
-    mov lr, pc
-    bx r1
-    pop {r4-r7, lr}
-    bx lr
-
-radio_kinds:
-    .word 0, tell_calls, tell_boards, tell_lands, tell_diverts
-    .word tell_holds, tell_stops, tell_docks, tell_relit
-    .word tell_stays, tell_full, tell_dark, tell_last
-
-@ r6 = request number. Sets argument 0 to its name. Returns r0 = record.
-who:
-    gld r0, night
-    add r0, r0, #0x500
-    add r0, r0, r6, lsl #4
-    ldrh r1, [r0, #10]
-    setarg 0, r1
-    bx lr
-
-tell_calls:
-    push {lr}
-    bl who
-    ldrb r2, [r0]
-    setarg 1, r2
-    ldr r0, =M_LOG_CALL
-    bl log_add
-    add r0, r11, #g_seats       @ already aboard: the next line says so
-    ldr r0, [r0, r6, lsl #2]
-    cmp r0, #WAITING
-    bne 9f
-    sfx calls
-    ldr r0, =M_CALLS
-    bl announce
-9:  pop {lr}
-    bx lr
-
-tell_boards:
-    push {lr}
-    bl who
-    ldrb r2, [r0, #1]
-    setarg 1, r2
-    ldr r0, =M_LOG_BOARD
-    bl log_add
-    ldr r0, =M_BOARDS
-    bl announce
-    mov r0, #1
-    bl set_off
-    pop {lr}
-    bx lr
-
-tell_lands:
-    push {r4, lr}
-    bl who
-    mov r4, r0
-    mov r2, #0
-    ldr r0, =M_LOG_LAND
-    bl log_add
-    gld r1, node
-    setarg 1, r1
-    gset face, 5
-    sfx lands
-    ldrb r0, [r4, #1]           @ another berth, but they were told beforehand
-    gld r1, node
-    cmp r0, r1
-    cmpne r7, #2
-    addhi r7, r7, #1
-    ldr r0, =M_LANDS1 - 1
-    add r0, r0, r7
-    bl announce
-    mov r0, #2
-    bl set_off
-    pop {r4, lr}
-    bx lr
-
-@ Passenger r6 starts to walk. r0 = 1 to board, 2 to go home.
-set_off:
-    gld r1, node
-    orr r0, r0, r1, lsl #16
-    add r1, r11, #g_walk & 0xff
-    add r1, r1, #g_walk & 0xff00
-    str r0, [r1, r6, lsl #2]
-    bx lr
-
-tell_relit:
-    push {lr}
-    gset face, 5
-    sfx starlit
-    ldr r0, =M_LOG_LIT
-    bl log_add
-    ldr r0, =M_RELIT
-    add r0, r0, r6
-    bl announce
-    pop {lr}
-    bx lr
-
-tell_stays:
-    push {lr}
-    bl who
-    ldrb r2, [r0, #1]
-    cmp r7, #KIND
-    ldreq r2, [r11, #g_node]
-    setarg 1, r2
-    ldrb r2, [r0, #2]
-    ldr r3, =M_WHY
-    add r2, r2, r3
-    setarg 2, r2
-    ldr r0, =M_LOG_STAY
-    bl log_add
-    ldr r0, =M_STAYS1 - 1
-    add r0, r0, r7
-    bl announce
-    pop {lr}
-    bx lr
-
-tell_full:
-    push {lr}
-    bl who
-    ldr r0, =M_LOG_FULL
-    bl log_add
-    ldr r0, =M_FULL
-    bl announce
-    pop {lr}
-    bx lr
-
-tell_dark:
-    push {lr}
-    gset face, 4
-    sfx refuses
-    ldr r0, =M_LOG_DARK
-    bl log_add
-    ldr r0, =M_DARK
-    bl announce
-    pop {lr}
-    bx lr
-
-tell_last:
-    push {lr}
-    sfx calls
-    ldr r0, =M_LAST
-    bl announce
-    pop {lr}
-    bx lr
-
-tell_docks:
-    push {lr}
-    setarg 0, r6
-    mov r1, r6
-    ldr r0, =M_LOG_DOCK
-    bl log_add
-    gld r0, ev_out              @ only worth saying when nothing else happened
-    gld r1, ev_in
-    cmp r0, r1
-    bne 9f
-    ldr r0, =M_DOCKS
-    bl announce
-9:  pop {lr}
-    bx lr
-
-tell_holds:
-    push {lr}
-    gld r0, node
-    gld r1, now
-    gld r2, o_place
-    bl tide_why
-    mov r1, r4, lsr #8
-    setarg 0, r1
-    ldr r1, =M_HOLDS
-    add r0, r0, r1
-    bl announce
-    pop {lr}
-    bx lr
-
-tell_diverts:
-    push {lr}
-    gld r0, o_place
-    setarg 0, r0
-    setarg 1, r6
-    mov r1, r6
-    ldr r0, =M_LOG_TURN
-    bl log_add
-    bl trouble
-    sfx diverts
-    gset mode, MD_TOLD
-    ldr r0, =M_TURN1 - 1
-    add r0, r0, r7
-    bl speak
-    pop {lr}
-    bx lr
-
-tell_stops:
-    push {lr}
-    gld r0, o_place
-    setarg 0, r0
-    ldr r0, =M_LOG_STOP
-    bl log_add
-    bl trouble
-    sfx refuses
-    gset face, 4
-    gset mode, MD_TOLD
-    ldr r0, =M_STOP1 - 1
-    add r0, r0, r6
-    bl speak
-    pop {lr}
-    bx lr
-
-@ Remember that the ordered berth turned us away.
-trouble:
-    gld r0, o_place
-    cmp r0, #PLACES
-    bxhs lr
-    add r1, r11, #g_sv_trouble & 0xff
-    add r1, r1, #g_sv_trouble & 0xff00
-    ldr r2, [r1, r0, lsl #2]
-    add r2, r2, #1
-    str r2, [r1, r0, lsl #2]
-    bx lr
-.ltorg
+@ Everything about the harbor is said in says.s.
 
 back_to_roam:
     gset mode, MD_ROAM
-    gld r0, left                @ lying idle: time to read before the clock runs
-    gld r1, dest
-    cmp r0, #0
-    cmpeq r1, #NOWHERE
-    moveq r0, #READING
-    streq r0, [r11, #g_scroll]
     mov r0, #0
+    gst r0, box_mode
     gst r0, face
     gst r0, toast
     gst r0, top
@@ -602,44 +368,55 @@ back_to_roam:
     gst r0, shown
     bx lr
 
-@ The order slip: where is set by pointing, then why, then unless.
+@ The order slip: where is set by pointing, then whom it is for, then unless.
+@ When the plan breaks she looks after that person.
 open_slip:
     push {lr}
     bl ask_from_here
     gld r0, cursor
     gst r0, a_place
-    gld r1, a_start
-    cmp r0, r1
-    bne 1f
-    setarg 0, r0
-    gset face, 1
-    gset mode, MD_TOLD
-    sfx no
-    gld r1, left
-    cmp r1, #0
-    ldreq r0, =M_NO5
-    ldrne r0, =M_NO7
-    bl speak
-    b 2f
-1:  gld r0, a_place             @ open on a reason that is true
-    bl crew_reason
-    gst r0, a_why
+    bl crew_serve_for
+    gst r0, a_serve
     bl habit
-    gset mode, MD_SLIP
+    bl at_hand                  @ lying there, and nobody aboard can land
+    cmp r0, #2
+    bne 1f
+    bl crew_ask
+    bl draw_path
+    gset face, 1
+    sfx no
+    bl say_plan
+    gset mode, MD_TOLD
+    b 2f
+1:  gset mode, MD_SLIP
     gset row, 1
-    mov r0, #0
-    gst r0, face
     sfx yes
     bl show_slip
 2:  pop {lr}
     bx lr
 
-@ Put up the exception this player uses most for this reason.
-habit:
-    gld r0, a_why
+@ Where the save counts the exceptions used for the person served, by what they
+@ need. Returns r1, or r0 = 0 if there is nobody.
+habit_row:
+    push {r4, lr}
+    gld r0, a_serve
+    bl crew_fare
+    cmp r0, #0
+    beq 9f
+    ldrb r0, [r4, #2]
     add r1, r11, #g_sv_habit & 0xff
     add r1, r1, #g_sv_habit & 0xff00
     add r1, r1, r0, lsl #4
+    mov r0, #1
+9:  pop {r4, lr}
+    bx lr
+
+@ Put up the exception this player uses most for a need like theirs.
+habit:
+    push {lr}
+    bl habit_row
+    cmp r0, #0
+    beq 2f
     mov r0, #0
     mov r2, #0
     mov r3, #0
@@ -650,28 +427,41 @@ habit:
     add r3, r3, #1
     cmp r3, #4
     blo 1b
-    gst r0, a_unless
+2:  gst r0, a_unless
+    pop {lr}
     bx lr
 
 show_slip:
-    push {lr}
+    push {r4, lr}
+    mov r0, #0
+    gst r0, face
+    gst r0, top
     gld r0, a_place
     setarg 0, r0
-    gld r0, a_why
-    ldr r1, =M_WHY
-    add r0, r0, r1
-    setarg 1, r0
+    gld r0, a_serve
+    bl crew_fare
+    ldr r1, =M_SERVE
+    cmp r0, #WAITING
+    addeq r1, r1, #1
+    cmp r0, #0
+    addeq r1, r1, #2
+    setarg 1, r1
+    gld r0, a_serve
+    bl name_of
+    setarg 3, r0
     gld r0, a_unless
     ldr r1, =M_UNLESS
     add r0, r0, r1
     setarg 2, r0
     say SLIP
     gset t_speed, 255
-    pop {lr}
+    pop {r4, lr}
     bx lr
 
 slip:
     push {r4, lr}
+    bl put_aside
+    bne 9f
     gld r4, new
     tst r4, #KEY_DOWN | KEY_UP
     beq 1f
@@ -689,10 +479,13 @@ slip:
     gld r0, row
     cmp r0, #1
     bne 2f
-    gld r0, a_why
-    add r0, r0, r1
-    and r0, r0, #3
-    gst r0, a_why
+    mov r2, r1                  @ the next person, or 9 on for the last one
+    cmp r2, #3
+    moveq r2, #9
+    gld r0, a_place
+    gld r1, a_serve
+    bl crew_next_serve
+    gst r0, a_serve
     bl habit
     b 21f
 2:  gld r0, a_unless
@@ -740,61 +533,26 @@ think:
     say THINK
     gset t_speed, 3
     b 9f
-2:  cmp r4, #18
+2:  cmp r4, #6                  @ decide, and trace the way: one frame each
+    bleq crew_ask
+    cmp r4, #7
+    bleq draw_path
+    cmp r4, #18
     bne 3f
+    bl plan_facts
+    bl log_way
     say THINK1                  @ tool two: the channel chart
     gset t_speed, 3
-    gld r0, a_start
-    gld r1, a_time
-    gld r2, a_place
-    mov r3, #0
-    bl crew_route
-    cmn r0, #1
-    mov r2, r0
-    ldrne r0, =M_LOG_WAY
-    bne 21f
-    gld r0, a_start
-    gld r1, a_time
-    gld r2, a_place
-    mov r3, #1
-    bl crew_route
-    cmn r0, #1
-    ldreq r0, =M_LOG_WAY1
-    ldrne r0, =M_LOG_WAY2
-21: gld r1, a_place
-    bl log_add
     b 9f
 3:  cmp r4, #36
     bne 4f
+    bl plan_facts
+    bl log_book
     say THINK2                  @ tool three: the berth book
     gset t_speed, 3
-    gld r0, a_start
-    gld r1, a_time
-    gld r2, a_place
-    gld r3, a_why
-    bl crew_check
-    cmp r0, #TAKEN
-    ldr r5, =M_LOG_BOOK
-    addeq r5, r5, #1
-    cmp r0, #RESERVED
-    addeq r5, r5, #2
-    mov r0, r5
-    gld r1, a_place
-    bl log_add
     b 9f
-4:  cmp r4, #54                 @ decide, trace the way, then speak: one frame each
+4:  cmp r4, #54                 @ and speak
     blo 9f
-    bleq crew_ask
-    cmp r4, #55
-    blo 9f
-    bne 5f
-    bl draw_path
-    gld r0, think               @ keep the fog mark where the count was
-    add r0, r0, #56
-    gst r0, think
-    b 9f
-5:  and r0, r4, #1
-    gst r0, think
     bl show_plan
 9:  pop {r4, r5, lr}
     bx lr
@@ -802,97 +560,36 @@ think:
 
 @ Say the plan, and why.
 show_plan:
-    push {r4, r5, lr}
+    push {lr}
     gset mode, MD_PLAN
-    gld r0, a_place
-    setarg 0, r0
     gld r0, p_verdict
     ldr r1, =M_LOG_PLAN
     add r0, r0, r1
     gld r1, p_place
     gld r2, p_verdict
     cmp r2, #REFUSE
-    ldreq r1, [r11, #g_a_place]
+    gldeq r1, a_place
     bl log_add
-    gld r0, p_eta
-    setarg 1, r0
-    setarg 2, r0
-    gld r4, p_verdict
-    gld r5, p_cause
-    cmp r4, #DIVERT
-    blo 1f
+    gld r0, p_verdict
+    cmp r0, #REFUSE
+    beq 1f
+    cmp r0, #DIVERT
     beq 2f
-    cmp r4, #HOLD
-    beq 3f
-
-    sfx refuses                 @ a refusal
-    gset face, 4
-    bl ask_trouble
-    gld r1, p_place
-    setarg 1, r1
-    cmp r5, #RESERVED
-    bhs 41f
-    cmp r1, #NOWHERE
-    ldreq r0, =M_NO1 - 1
-    ldrne r0, =M_TRY1 - 1
-    add r0, r0, r5
-    b 8f
-41: gld r0, a_why
-    ldr r1, =M_WHY
-    add r0, r0, r1
-    setarg 1, r0
-    ldr r0, =M_NO1 - 1
-    add r0, r0, r5
-    b 8f
-
-1:  sfx yes                     @ go
-    gld r0, think               @ the path walker leaves 1 here in fog
-    cmp r0, #1
-    ldreq r0, =M_GO_SLOW
-    beq 8f
-    gld r0, a_place
-    add r1, r11, #g_sv_trouble & 0xff
-    add r1, r1, #g_sv_trouble & 0xff00
-    ldr r1, [r1, r0, lsl #2]
-    cmp r1, #2
-    ldrlo r0, =M_GO
-    ldrhs r0, =M_GO_WARY
-    b 8f
-2:  sfx diverts                 @ another berth, by your leave
-    gld r0, p_place
-    setarg 1, r0
-    ldr r0, =M_DIVERT1 - 1
-    add r0, r0, r5
-    b 8f
-3:  sfx yes                     @ wait for water
-    gld r0, a_time
-    gld r1, p_wait
-    add r0, r0, r1
-    setarg 3, r0
-    gld r0, a_start
-    gld r1, a_time
-    gld r2, a_place
-    bl tide_why
-    ldr r1, =M_WAIT
-    add r0, r0, r1
-8:  bl speak
-    pop {r4, r5, lr}
-    bx lr
-
-ask_trouble:
-    cmp r5, #RESERVED           @ a wrong word is not the berth's fault
-    bxhs lr
-    gld r0, a_place
-    add r1, r11, #g_sv_trouble & 0xff
-    add r1, r1, #g_sv_trouble & 0xff00
-    ldr r2, [r1, r0, lsl #2]
-    add r2, r2, #1
-    str r2, [r1, r0, lsl #2]
+    sfx yes
+    b 3f
+1:  gset face, 4
+    sfx refuses
+    b 3f
+2:  sfx diverts
+3:  bl say_plan
+    pop {lr}
     bx lr
 
 @ Yes or no to a plan. Nothing has moved yet.
 plan:
     push {r4, lr}
+    bl put_aside
+    bne 9f
     bl answered
     cmp r0, #0
     beq 9f
@@ -916,21 +613,21 @@ plan:
 2:  bl crew_validate            @ the harbor may not have changed, but ask
     cmp r0, #0
     bne 3f
+    bl draw_path
     bl show_plan
     b 9f
 3:  sfx toot                    @ she answers with her whistle
     gld r1, p_place
     ldr r0, =M_LOG_SAIL
     bl log_add
-    gld r0, a_why               @ remember which exception goes with this reason
-    gld r1, a_unless
-    add r2, r11, #g_sv_habit & 0xff
-    add r2, r2, #g_sv_habit & 0xff00
-    add r2, r2, r0, lsl #4
-    ldr r3, [r2, r1, lsl #2]
+    bl habit_row                @ remember which exception goes with this need
+    cmp r0, #0
+    beq 4f
+    gld r0, a_unless
+    ldr r3, [r1, r0, lsl #2]
     add r3, r3, #1
-    str r3, [r2, r1, lsl #2]
-    bl accept_plan
+    str r3, [r1, r0, lsl #2]
+4:  bl accept_plan
     bl back_to_roam
 9:  pop {r4, lr}
     bx lr
@@ -938,9 +635,109 @@ plan:
 @ Something the player has to hear. The clock waits for A.
 told:
     push {lr}
+    bl put_aside
+    bne 9f
     bl answered
     cmp r0, #0
     blne back_to_roam
+9:  pop {lr}
+    bx lr
+
+@ A question with two answers: may they get off here, or is the voyage off?
+asked:
+    push {r4, r5, lr}
+    bl put_aside
+    bne 9f
+    gld r4, new
+    bl no_or_yes
+    movs r5, r0
+    beq 9f
+    bl back_to_roam
+    gld r0, ask_kind
+    cmp r0, #0
+    bne 1f
+    gld r0, ask_who
+    sub r1, r5, #1
+    bl harbor_answer
+    b 9f
+1:  cmp r5, #2
+    bne 9f
+    bl harbor_cancel
+    mov r1, #0
+    ldr r0, =M_LOG_HALT
+    bl log_add
+    gset face, 1
+    bl say_halt
+    gset mode, MD_TOLD
+9:  pop {r4, r5, lr}
+    bx lr
+
+@ START and SELECT open their menus over a box too, and the box is there again
+@ when they close. Returns with the zero flag clear if one was opened.
+put_aside:
+    push {r4, lr}
+    gld r4, new
+    tst r4, #KEY_START | KEY_SELECT
+    beq 9f
+    gld r0, mode
+    gst r0, box_mode
+    gld r0, face
+    gst r0, box_face
+    gld r0, row
+    gst r0, box_row
+    ldr r0, =box_words
+    ldr r1, =words_buf
+    mov r2, #WORDS
+    bl copy
+    tst r4, #KEY_START
+    beq 1f
+    bl open_pause
+    b 2f
+1:  sfx tick
+    bl open_list
+2:  movs r0, #1
+9:  pop {r4, lr}
+    bx lr
+
+@ Close a menu: back to the box under it, or to the harbor.
+close_menu:
+    push {lr}
+    gld r0, box_mode
+    cmp r0, #0
+    bne 1f
+    bl back_to_roam
+    b 9f
+1:  gst r0, mode
+    mov r0, #0
+    gst r0, box_mode
+    gst r0, top
+    gld r0, box_face
+    gst r0, face
+    ldr r0, =words_buf
+    ldr r1, =box_words
+    mov r2, #WORDS
+    bl copy
+    ldr r1, =words_buf
+2:  ldrb r0, [r1], #1
+    cmp r0, #0
+    bne 2b
+    sub r1, r1, #1
+    bl speak_buffer
+    gset t_speed, 255
+    gld r0, box_row
+    gst r0, row
+9:  pop {lr}
+    bx lr
+
+open_pause:
+    push {lr}
+    gset mode, MD_PAUSE
+    mov r0, #0
+    gst r0, row
+    gst r0, top
+    gst r0, page
+    sfx tick
+    bl pause_menu
     pop {lr}
     bx lr
 
@@ -956,7 +753,7 @@ read_log:
 11: tst r4, #KEY_A | KEY_B | KEY_SELECT | KEY_START
     beq 1f
     sfx no
-    bl back_to_roam
+    bl close_menu
     b 9f
 1:  gld r0, row
     gld r1, log_n
@@ -1060,6 +857,8 @@ show_list:
     cmp r0, #WAITING
     ldreq r0, =M_LIST_AT
     ldrne r0, =M_LIST_ON
+    ldrbne r3, [r2, #3]         @ only that berth will do for them
+    addne r0, r0, r3
     push {r4, r5}
     bl expand
     pop {r4, r5}
@@ -1099,11 +898,14 @@ people:
     gset scroll, READING
     mov r0, #0
     gst r0, card
+    gld r1, box_mode            @ a slip for another berth is no use now
+    cmp r1, #MD_SLIP
+    gsteq r0, box_mode
     sfx yes
-    bl back_to_roam
+    bl close_menu
     b 9f
 1:  sfx no
-    bl back_to_roam
+    bl close_menu
     b 9f
 2:  tst r4, #KEY_B | KEY_SELECT | KEY_START
     bne 1b
@@ -1245,7 +1047,7 @@ pause:
     moveq r0, #SC_PLAY
     beq 5b
 1:  sfx no
-    bl back_to_roam
+    bl close_menu
 9:  pop {r4, r5, lr}
     bx lr
 
@@ -1254,3 +1056,8 @@ wind_up:
     mov r0, #SC_RESULT
     b go_scene
 .ltorg
+
+.section .ewram, "aw", %nobits
+.balign 4
+box_words:  .space WORDS        @ the box under a menu
+.text

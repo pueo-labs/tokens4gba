@@ -19,7 +19,9 @@
 .equ MINUTES, 300
 .equ NOWHERE, 255
 .equ FACES, 6                   @ g_face from here on is a passenger
-.equ READING, 200              @ frames the clock waits after you point
+.equ READING, 200               @ frames the clock waits after you point, under way
+.equ WORDS, 384                 @ bytes for the words in the panel
+.equ TOAST, 220                 @ frames for news that does not stop the clock
 .equ FRAMES, 20                 @ frames in one harbor minute
 
 @ Reasons, causes and verdicts, as in src/game/rules.rs.
@@ -61,11 +63,23 @@
 .equ EV_FULL, 10
 .equ EV_DARK, 11
 .equ EV_LAST, 12
+.equ EV_ASKS, 13
+.equ EV_SLIPS, 14
+.equ EV_REOPENS, 15
+.equ EV_COMES, 16
+.equ EV_FREES, 17
+.equ EV_MUSES, 18
 
-@ Why somebody stays aboard.
+@ Why somebody cannot land.
 .equ ONLY, 1
 .equ KIND, 2
 .equ KEPT, 3
+.equ BACK, 4                    @ it is where they came aboard
+.equ NOBODY, 255
+.equ NO_BANK, 1                 @ what a way may ignore
+.equ NO_BRIDGE, 2
+.equ LULL, 8                    @ quiet minutes before the next one calls
+.equ MUSING, 2
 .equ ANCHOR, 10                 @ minutes it costs to stop and ask
 .equ LAST_CALL, 270             @ half past twelve
 
@@ -82,6 +96,22 @@
 
 .macro gst reg, field
     str \reg, [r11, #g_\field]
+.endm
+
+.macro gldeq reg, field
+    ldreq \reg, [r11, #g_\field]
+.endm
+
+.macro gldne reg, field
+    ldrne \reg, [r11, #g_\field]
+.endm
+
+.macro gstne reg, field
+    strne \reg, [r11, #g_\field]
+.endm
+
+.macro gsteq reg, field
+    streq \reg, [r11, #g_\field]
 .endm
 
 .macro gset field, value

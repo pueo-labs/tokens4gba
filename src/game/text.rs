@@ -2,7 +2,8 @@
 //!
 //! Codes inside text: 1 starts a highlight and 2 ends it. 0x10 to 0x13 insert
 //! the place in argument 0 to 3, 0x14 a clock time, 0x18 a number and 0x1c
-//! another message.
+//! another message. Arguments 4 to 7 are messages at 3 to 6, and clock times at
+//! 7, 8, 9 and 11.
 
 use super::font;
 
@@ -26,153 +27,17 @@ pub const LINES: &[(&str, &str)] = &[
     ("UNLESS1", "unless the tide shuts it"),
     ("UNLESS2", "unless fog shuts it"),
     ("UNLESS3", "unless it is taken"),
-    // What the mate proposes.
-    ("GO", "Aye. \x01\x10\x02 by \x15."),
-    (
-        "GO_SLOW",
-        "There is fog on the way, so dead slow. \x01\x10\x02 by \x15.",
-    ),
-    (
-        "GO_WARY",
-        "\x01\x10\x02 by \x15. It has turned us away before, so I will keep an eye on it.",
-    ),
-    (
-        "DIVERT1",
-        "The tide shuts \x10. You gave me leave, so \x01\x11\x02, for the same reason, by \x16.",
-    ),
-    (
-        "DIVERT2",
-        "There is fog over \x10. You gave me leave, so \x01\x11\x02, for the same reason, by \x16.",
-    ),
-    (
-        "DIVERT3",
-        "Another ship has \x10. You gave me leave, so \x01\x11\x02 by \x16.",
-    ),
-    (
-        "WAIT",
-        "Not enough water for \x10 yet. I can wait until \x01\x17\x02 and land at \x15.",
-    ),
-    (
-        "WAIT1",
-        "\x10 is going under. I can wait until \x01\x17\x02 and land at \x15.",
-    ),
-    (
-        "WAIT2",
-        "Too much water under the bridge. I can wait until \x01\x17\x02 and land at \x15.",
-    ),
-    (
-        "NO1",
-        "The tide shuts \x10 and my table shows no way in soon.",
-    ),
-    (
-        "NO2",
-        "Fog on the way to \x10 and no light to steer by. I will not go in blind.",
-    ),
-    (
-        "NO3",
-        "Another ship has the berth at \x10. I cannot lay her there.",
-    ),
-    (
-        "NO4",
-        "East Pier is kept clear for the medic. It is not \x1d. Only a flooded quay lifts that.",
-    ),
-    ("NO5", "We are lying at \x10 now."),
-    (
-        "NO6",
-        "I have nobody \x1d, here or at \x10. Tell me true and I will go.",
-    ),
-    (
-        "TRY1",
-        "The tide shuts \x10. Say \x01unless the tide shuts it\x02 and I could try \x01\x11\x02.",
-    ),
-    (
-        "TRY2",
-        "No light, and fog off \x10. Say \x01unless fog shuts it\x02 and I could try \x01\x11\x02.",
-    ),
-    (
-        "TRY3",
-        "\x10 is taken. Say \x01unless it is taken\x02 and I could try \x01\x11\x02.",
-    ),
-    // What the mate does under way.
-    (
-        "TURN1",
-        "The tide has shut \x10. I am using the leave you gave me. Making for \x01\x11\x02.",
-    ),
-    (
-        "TURN2",
-        "There is fog off \x10 now. I am using the leave you gave me. Making for \x01\x11\x02.",
-    ),
-    (
-        "TURN3",
-        "There is a ship in our berth at \x10. By your leave, making for \x01\x11\x02.",
-    ),
-    (
-        "STOP1",
-        "The tide has shut \x10 and I have no leave to turn. Anchoring, ten minutes lost. Orders?",
-    ),
-    (
-        "STOP2",
-        "Fog ahead, no light, and no leave to turn. Anchoring, ten minutes lost. Orders?",
-    ),
-    (
-        "STOP3",
-        "There is a ship in our berth at \x10. Anchoring, ten minutes lost. Orders?",
-    ),
-    (
-        "STOP4",
-        "The quay is dry, so East Pier is the medic's again. Ten minutes lost. Orders?",
-    ),
-    ("HOLDS", "Not enough water yet. Holding until \x01\x14\x02."),
-    (
-        "HOLDS1",
-        "The berth is under water. Holding until \x01\x14\x02.",
-    ),
-    (
-        "HOLDS2",
-        "No room under the bridge. Holding until \x01\x14\x02.",
-    ),
-    (
-        "HALTS",
-        "Understood. I will lie at the next mark and wait for you.",
-    ),
-    ("NO7", "We reach \x10 next. Ask me again there."),
-    ("DOCKS", "Alongside at \x01\x10\x02."),
-    ("CALLS", "\x01\x1c\x02, waiting at \x11."),
-    ("BOARDS", "\x01\x1c\x02 aboard, for \x11."),
-    ("LANDS1", "\x01\x1c\x02 ashore at \x11. Late, but ashore."),
-    ("LANDS2", "\x01\x1c\x02 ashore at \x11. Near enough."),
-    ("LANDS3", "\x01\x1c\x02 ashore at \x11, in good time."),
-    (
-        "LANDS4",
-        "\x01\x1c\x02 ashore at \x11, as you gave me leave. Full marks.",
-    ),
-    // Who stays aboard, and who has to wait.
-    ("STAYS1", "\x01\x1c\x02 stays aboard. Only \x11 will do."),
-    ("STAYS2", "\x01\x1c\x02 stays aboard. \x11 is no good \x1e."),
-    (
-        "STAYS3",
-        "\x01\x1c\x02 stays aboard. East Pier is the medic's while the quay is dry.",
-    ),
-    (
-        "FULL",
-        "\x01\x1c\x02 has to wait. I carry two at a time and no more.",
-    ),
-    (
-        "RELIT",
-        "The light has its keeper. Whatever blows tonight, \x01it stays lit.\x02",
-    ),
-    ("RELIT1", "Look up, Dispatch. \x01The light is back.\x02"),
-    (
-        "DARK",
-        "\x01The light has gone out.\x02 I will not enter fog until somebody mends it.",
-    ),
-    (
-        "LAST",
-        "Half past twelve. We go off watch at \x01one\x02, so finish what is in hand.",
-    ),
+    // What she says about the harbor is in `says.rs`, with what makes it true.
     ("TURNED", "Right you are. Forget I spoke."),
     // Order slip.
     ("SLIP", "To \x01\x10\x02\n  < \x1d >\n  < \x1e >"),
+    ("SERVE", "for \x1f"),
+    ("SERVE1", "to fetch \x1f"),
+    ("SERVE2", "for nobody, just to lie there"),
+    (
+        "BELAY",
+        "Call the voyage off?\n  No, carry on\n  Yes, lie up at the next mark",
+    ),
     ("THINK", "Reading the tide table..."),
     ("THINK1", "Sounding the way to \x10..."),
     ("THINK2", "Asking the berth book..."),
@@ -182,6 +47,7 @@ pub const LINES: &[(&str, &str)] = &[
     // The list of everybody aboard or waiting, soonest first.
     ("LIST_AT", "  \x16  \x01\x1c\x02, \x1f to \x1d"),
     ("LIST_ON", "  \x16  \x01\x1c\x02, aboard for \x1d"),
+    ("LIST_ONLY", "  \x16  \x01\x1c\x02, aboard, only \x1d"),
     ("LIST_NONE", "Nobody aboard and nobody waiting."),
     ("SHORT", "Quay"),
     ("SHORT1", "Infirmary"),
@@ -218,17 +84,11 @@ pub const LINES: &[(&str, &str)] = &[
     ("PLACE6", "Trains, and a hearth upstairs."),
     // The mate's log. One line each.
     ("LOG_TIDE", "\x14  Read the tide. Level \x19 of 4."),
-    ("LOG_WAY", "\x14  Sounded the way. Clear, \x16."),
-    ("LOG_WAY1", "\x14  Sounded the way. Tide shuts it."),
-    ("LOG_WAY2", "\x14  Sounded the way. Fog shuts it."),
-    ("LOG_BOOK", "\x14  Berth book. \x11 is free."),
-    ("LOG_BOOK1", "\x14  Berth book. \x11 is taken."),
-    ("LOG_BOOK2", "\x14  Berth book. \x11 is the medic's."),
     ("LOG_PLAN", "\x14  Proposed \x11."),
     ("LOG_PLAN1", "\x14  Proposed \x11 instead."),
     ("LOG_PLAN2", "\x14  Proposed to wait for \x11."),
     ("LOG_PLAN3", "\x14  Said no to \x11."),
-    ("LOG_SAIL", "\x14  Told to go to \x11. Sailed."),
+    ("LOG_SAIL", "\x14  Told to make for \x11."),
     ("LOG_NO", "\x14  Told to forget it."),
     ("LOG_TURN", "\x14  Turned for \x11, by your leave."),
     ("LOG_STOP", "\x14  Lay to. Asked for orders."),
@@ -238,6 +98,9 @@ pub const LINES: &[(&str, &str)] = &[
     ("LOG_STAY", "\x14  Kept \x1d aboard."),
     ("LOG_FULL", "\x14  No seat for \x1d."),
     ("LOG_DOCK", "\x14  Alongside at \x11."),
+    ("LOG_COME", "\x14  A ship took the berth at \x11."),
+    ("LOG_FREE", "\x14  The ship at \x11 sailed."),
+    ("LOG_HALT", "\x14  Told to lie up."),
     ("LOG_DARK", "\x14  The light went out."),
     ("LOG_LIT", "\x14  The keeper is at the light."),
     ("LOG_NONE", "Nothing in the log yet."),
@@ -352,6 +215,62 @@ pub fn width(s: &str) -> usize {
         .sum()
 }
 
+/// Fill the blanks the way the cartridge does. `name` turns a message argument
+/// into its words.
+pub fn fill(s: &str, args: &[u32; 8], name: &dyn Fn(usize, u32) -> String) -> String {
+    let (mut out, mut start) = (String::new(), true);
+    fill_on(s, args, name, &mut out, &mut start);
+    out
+}
+
+fn fill_on(
+    s: &str,
+    args: &[u32; 8],
+    name: &dyn Fn(usize, u32) -> String,
+    out: &mut String,
+    start: &mut bool,
+) {
+    for c in s.chars() {
+        let code = c as usize;
+        let inner = match code {
+            0x10..=0x13 => PLACES[args[code - 0x10] as usize].into(),
+            0x1c..=0x1f => name(code - 0x1c, args[code - 0x1c]),
+            3..=6 => name(code + 1, args[code + 1]),
+            0x07..=0x09 | 0x0b | 0x14..=0x17 => {
+                let n = match code {
+                    0x0b => 7,
+                    7..=9 => code - 3,
+                    _ => code - 0x14,
+                };
+                let t = args[n];
+                out.push_str(&format!("{:02}:{:02}", (t / 60 + 20) % 24, t % 60));
+                *start = false;
+                continue;
+            }
+            0x18..=0x1b => {
+                out.push_str(&args[code - 0x18].to_string());
+                *start = false;
+                continue;
+            }
+            0..0x20 => {
+                out.push(c);
+                continue;
+            }
+            _ => {
+                // Places start with a small letter, except in a new sentence.
+                out.push(if *start { c.to_ascii_uppercase() } else { c });
+                *start = match c {
+                    '.' | '?' => true,
+                    ' ' => *start,
+                    _ => false,
+                };
+                continue;
+            }
+        };
+        fill_on(&inner, args, name, out, start);
+    }
+}
+
 /// Break text the way the cartridge does.
 pub fn wrap(s: &str, room: usize) -> Vec<String> {
     let mut out = vec![String::new()];
@@ -384,7 +303,7 @@ impl Book {
     pub fn add(&mut self, s: &str) -> u16 {
         for c in s.chars() {
             assert!(
-                font::has(c) || matches!(c, '\n' | '\x01' | '\x02' | '\x10'..='\x1f'),
+                font::has(c) || matches!(c, '\x01'..='\x0b' | '\x10'..='\x1f'),
                 "no glyph for {c:?} in {s:?}"
             );
         }

@@ -6,9 +6,13 @@ mod support;
 
 use armv4t_emu::{Cpu, Memory, Mode, reg};
 use ferry::game::layout::offset;
-use ferry::game::nights::{campaign, marks, open_water, solve, solve_by_the_card, table};
+use ferry::game::nights::{
+    EBBING, campaign, land_most, marks, open_water, solve, solve_by_the_card, streams, table,
+};
 use ferry::game::rules::*;
-use support::{Cart, Dice, cart};
+use ferry::game::says::{Mate, SAYS, Speech};
+use ferry::game::text::{LINES, PLACES as PLACES_TEXT};
+use support::{Cart, Dice, cart, wild_night, words};
 
 const BACK: u32 = 0x0800_0000 - 4;
 const SPARE: u32 = 0x0203_0000;
@@ -38,6 +42,7 @@ impl Memory for Bus<'_> {
         match a >> 24 {
             2 => self.ewram[(a & 0x3ffff) as usize] = v,
             3 => self.iwram[(a & 0x7fff) as usize] = v,
+            4 | 0xe => {}
             _ => panic!("the crew agent wrote to {a:08x}"),
         }
     }
@@ -103,10 +108,30 @@ impl Arm<'_> {
     }
 
     fn night(&mut self, n: &Night) {
-        for (i, b) in table(n, |_| [0; 3]).into_iter().enumerate() {
+        for (i, b) in table(n, |i| [i as u16; 3]).into_iter().enumerate() {
             self.bus.w8(SPARE + i as u32, b);
         }
         self.set("night", SPARE);
+    }
+
+    fn words(&mut self, name: &str) -> Vec<u32> {
+        let at = 0x0200_0000 + offset(name) as u32;
+        (0..MAX_REQUESTS as u32)
+            .map(|i| self.bus.r32(at + i * 4))
+            .collect()
+    }
+
+    fn give(&mut self, o: Order) {
+        self.set("a_place", o.place.into());
+        self.set("a_serve", o.serve.into());
+        self.set("a_unless", o.unless.into());
+    }
+
+    fn call_with(&mut self, name: &str, args: &[u32]) -> u32 {
+        for (i, v) in args.iter().enumerate() {
+            self.cpu.reg_set(Mode::User, i as u8, *v);
+        }
+        self.call(name)
     }
 
     fn ask(&mut self, h: &Harbor, start: u8, t: u16, o: Order) {
@@ -114,14 +139,15 @@ impl Arm<'_> {
             ("now", h.now),
             ("relit", h.relit.into()),
             ("nreq", h.night.requests.len() as u16),
+            ("node", h.node.into()),
+            ("docked", h.docked.into()),
+            ("ships", h.ships.into()),
             ("a_start", start.into()),
             ("a_time", t),
-            ("a_place", o.place.into()),
-            ("a_why", o.why.into()),
-            ("a_unless", o.unless.into()),
         ] {
             self.set(name, v.into());
         }
+        self.give(o);
         for (i, s) in h.seats.iter().enumerate() {
             let at = 0x0200_0000 + (offset("seats") + i * 4) as u32;
             self.bus.w32(at, *s as u32);
@@ -132,6 +158,7 @@ impl Arm<'_> {
         Plan {
             verdict: self.get("p_verdict") as u8,
             place: self.get("p_place") as u8,
+            other: self.get("p_other") as u8,
             cause: self.get("p_cause") as u8,
             eta: self.get("p_eta") as u16,
             wait: self.get("p_wait") as u16,
@@ -141,60 +168,63 @@ impl Arm<'_> {
     fn put_plan(&mut self, p: Plan) {
         self.set("p_verdict", p.verdict.into());
         self.set("p_place", p.place.into());
+        self.set("p_other", p.other.into());
         self.set("p_cause", p.cause.into());
         self.set("p_eta", p.eta.into());
         self.set("p_wait", p.wait.into());
     }
+
+    /// The words in the panel, or nothing if the last routine said nothing.
+    fn said(&mut self) -> Option<String> {
+        let at = self.bus.cart.at("words_buf");
+        let bytes: Vec<u8> = (at..)
+            .map(|a| self.bus.r8(a))
+            .take_while(|b| *b != 0)
+            .collect();
+        self.bus.w8(at, 0);
+        let words = String::from_utf8(bytes).expect("plain words");
+        (!words.is_empty()).then(|| words.replace('\n', " "))
+    }
+
+    /// The words of the last `n` lines in the log, as messages.
+    fn log(&mut self, n: u32) -> Vec<(usize, [u32; 3])> {
+        let (end, at) = (self.get("log_n"), 0x0200_0000 + offset("log") as u32);
+        (end - n..end)
+            .map(|i| {
+                let w = |k: u32| at + (i % 32) * 16 + k * 4;
+                let args = [1, 2, 3].map(|k| self.bus.r32(w(k)));
+                (self.bus.r32(w(0)) as usize, args)
+            })
+            .collect()
+    }
 }
 
-/// Weather and traffic nobody would write by hand.
-fn wild_night(d: &mut Dice) -> Night {
-    let mut n = Night {
-        tide: [0; TABLE],
-        fog: [NO_FOG; TABLE],
-        taken: [0; TABLE],
-        flags: [LAMP; TABLE],
-        requests: Vec::new(),
-    };
-    let (mut tide, mut fog, mut taken, mut lamp) = (d.roll(150) as i32, 255i32, 0, LAMP);
-    let (mut up, mut roll_in) = (1, 0);
-    for t in 0..TABLE {
-        if d.roll(40) == 0 {
-            up = d.roll(5) as i32 - 2;
-            roll_in = d.roll(9) as i32 - 4;
-        }
-        if d.roll(30) == 0 {
-            taken = d.byte(128) & d.byte(128);
-        }
-        if d.roll(50) == 0 {
-            lamp = d.byte(2);
-        }
-        tide = (tide + up).clamp(0, 159);
-        fog = (fog + roll_in).clamp(40, 255);
-        (n.tide[t], n.fog[t], n.taken[t], n.flags[t]) = (tide as u8, fog as u8, taken, lamp);
-    }
-    for i in 0..1 + d.roll(10) as u16 {
-        let from = d.byte(PLACES);
-        let appears = i * d.roll(30) as u16;
-        n.requests.push(Request {
-            from,
-            to: (from + 1 + d.byte(PLACES - 1)) % PLACES as u8,
-            need: d.byte(4),
-            strict: d.roll(3) == 0,
-            keeper: d.roll(6) == 0,
-            appears,
-            due: appears + 20 + d.roll(150) as u16,
-        });
-    }
-    n
+/// The nights in these tests give passenger `i` message `i` for a name.
+fn message(i: usize) -> &'static str {
+    PLACES_TEXT
+        .get(i)
+        .copied()
+        .unwrap_or_else(|| LINES[i - PLACES].1)
 }
 
 fn any_order(d: &mut Dice) -> Order {
     Order {
         place: d.byte(PLACES),
-        why: d.byte(4),
+        serve: if d.roll(8) == 0 { NOBODY } else { d.byte(10) },
         unless: d.byte(4),
     }
+}
+
+/// Most orders are for somebody the voyage could serve.
+fn fair_order(d: &mut Dice, h: &Harbor) -> Order {
+    let mut o = any_order(d);
+    if d.roll(8) != 0 {
+        o.serve = h.serve_for(o.place);
+        for _ in 0..d.roll(3) {
+            o.serve = h.next_serve(o.place, o.serve, false);
+        }
+    }
+    o
 }
 
 /// Some moment in some night, with somewhere to start from.
@@ -202,9 +232,16 @@ fn moment<'a>(d: &mut Dice, n: &'a Night) -> (Harbor<'a>, u8, u16) {
     let mut h = Harbor::new(n);
     h.now = d.roll(300) as u16;
     h.relit = d.roll(4) == 0;
+    h.ships = n.taken[h.now as usize];
+    h.node = d.byte(PLACES);
+    h.docked = d.roll(2) == 0;
     // Most have somebody to speak for.
     for s in h.seats.iter_mut().take(n.requests.len()) {
         *s = [Seat::Unseen, Seat::Waiting, Seat::Aboard, Seat::Done][d.roll(4) as usize];
+    }
+    if h.docked && d.roll(2) == 0 {
+        let (node, now) = (h.node, h.now);
+        return (h, node, now);
     }
     let t = h.now + d.roll(30) as u16;
     (h, d.byte(NODES), t)
@@ -222,7 +259,7 @@ fn the_cartridge_and_the_reference_propose_the_same_plans() {
         arm.night(night);
         for _ in 0..40 {
             let (h, start, t) = moment(&mut d, night);
-            let o = any_order(&mut d);
+            let o = fair_order(&mut d, &h);
             let want = h.propose(start, t, o);
             arm.ask(&h, start, t, o);
             arm.call("crew_ask");
@@ -237,70 +274,114 @@ fn the_cartridge_and_the_reference_propose_the_same_plans() {
     assert!(causes.iter().all(|n| *n > 50), "{causes:?}");
 }
 
-/// Said again in another way: the reason is somebody's, or there is nobody.
-fn speaks_for_somebody(h: &Harbor, o: Order) -> bool {
-    let needs: Vec<u8> = (0..h.night.requests.len())
-        .filter(|i| {
-            h.seats[*i] == Seat::Aboard
-                || h.seats[*i] == Seat::Waiting && h.night.requests[*i].from == o.place
-        })
-        .map(|i| h.night.requests[i].need)
-        .collect();
-    needs.contains(&o.why) || needs.is_empty() && o.place != EAST
-}
-
 /// What the harbor allows, stated on its own and not through the policy.
 fn legal(h: &Harbor, start: u8, t: u16, o: Order, p: Plan) -> bool {
-    let fogged = o.place < PLACES as u8 && AT[o.place as usize].0 >= h.fog();
-    let trouble = h.check(start, t, o.place, o.why).cause;
-    let target = match p.verdict {
-        REFUSE => return true,
-        GO => p.place == o.place && p.wait == 0,
-        HOLD => p.place == o.place && (1..=90).contains(&p.wait),
+    let seat = |i: u8| h.seats.get(i as usize).copied().unwrap_or(Seat::Unseen);
+    let request = || &h.night.requests[o.serve as usize];
+    let aboard = seat(o.serve) == Seat::Aboard;
+    let fetch = seat(o.serve) == Seat::Waiting && request().from == o.place;
+    let idle = h.seats.iter().enumerate().all(|(i, s)| match s {
+        Seat::Aboard => false,
+        Seat::Waiting => h.night.requests[i].from != o.place,
+        _ => true,
+    });
+    if !(aboard || fetch || o.serve == NOBODY && idle) {
+        return false;
+    }
+    if h.docked && h.node == o.place && !(aboard && h.lands(request(), o.place, t).is_ok()) {
+        return p.verdict == REFUSE && p.cause == HERE;
+    }
+    let fogged = |q: u8| AT[q as usize].0 >= h.fog();
+    let trouble = h.check(start, t, o.place).cause;
+    let clear = || h.check(start, t + p.wait, p.place);
+    match p.verdict {
+        REFUSE => p.cause != CLEAR && p.cause == trouble,
+        GO => p.place == o.place && p.wait == 0 && p.cause == CLEAR && clear().cause == CLEAR,
+        HOLD => {
+            p.place == o.place
+                && (1..=90).contains(&p.wait)
+                && matches!(p.cause, TIDE | TAKEN)
+                && p.cause == trouble
+                && clear().cause == CLEAR
+                && clear().eta < MINUTES
+        }
         DIVERT => {
             p.place < PLACES as u8
                 && p.place != o.place
                 && p.wait == 0
                 && p.cause != CLEAR
                 && p.cause == o.unless
-                && SERVES[p.place as usize] >> o.why & 1 != 0
-                && (p.place != EAST || o.why == DOCTOR || h.level(h.now) >= SPRING)
-                && (trouble == p.cause || p.cause == FOG && trouble == CLEAR && fogged)
+                && (trouble == p.cause || p.cause == FOG && trouble == CLEAR && fogged(o.place))
+                && !(h.docked && p.place == h.node)
+                && !(p.cause == FOG && fogged(p.place))
+                && clear().cause == CLEAR
+                && clear().eta < MINUTES
+                && aboard
+                && h.lands(request(), p.place, clear().eta).is_ok()
         }
         _ => false,
-    };
-    target
-        && p.place < PLACES as u8
-        && p.place != start
-        && speaks_for_somebody(h, o)
-        && h.check(start, t + p.wait, p.place, o.why).cause == CLEAR
+    }
 }
 
 #[test]
 fn no_policy_can_talk_the_harbor_into_an_illegal_plan() {
     let mut d = Dice(77);
     let mut arm = Arm::new();
-    let (mut stood, mut fell) = (0, 0);
-    for _ in 0..150 {
+    let (mut stood, mut fell) = ([0; 4], 0);
+    for _ in 0..250 {
         let night = wild_night(&mut d);
         arm.night(&night);
         for _ in 0..40 {
             let (h, start, t) = moment(&mut d, &night);
-            let o = any_order(&mut d);
+            let o = fair_order(&mut d, &h);
             // A policy that guesses.
             let guess = Plan {
                 verdict: d.byte(5),
-                place: if d.roll(3) == 0 {
-                    d.byte(256)
-                } else {
-                    d.byte(PLACES)
+                place: match d.roll(6) {
+                    0 | 1 => d.byte(256),
+                    2 | 3 => o.place,
+                    _ => d.byte(PLACES),
                 },
-                cause: if d.roll(2) == 0 { o.unless } else { d.byte(6) },
+                other: if d.roll(2) == 0 { NOWHERE } else { d.byte(9) },
+                cause: match d.roll(3) {
+                    0 => o.unless,
+                    1 => h.check(start, t, o.place).cause,
+                    _ => d.byte(6),
+                },
                 eta: d.roll(400) as u16,
                 wait: if d.roll(2) == 0 {
                     0
                 } else {
                     d.roll(200) as u16
+                },
+            };
+            // Or one that is nearly right.
+            let good = h.propose(start, t, o);
+            let guess = match d.roll(8) {
+                0 | 1 => guess,
+                2 => Plan {
+                    verdict: guess.verdict,
+                    ..good
+                },
+                3 => Plan {
+                    place: guess.place,
+                    ..good
+                },
+                4 => Plan {
+                    cause: guess.cause,
+                    ..good
+                },
+                5 => Plan {
+                    wait: guess.wait,
+                    ..good
+                },
+                6 => Plan {
+                    other: guess.other,
+                    ..good
+                },
+                _ => Plan {
+                    eta: guess.eta,
+                    ..good
                 },
             };
             arm.ask(&h, start, t, o);
@@ -310,10 +391,30 @@ fn no_policy_can_talk_the_harbor_into_an_illegal_plan() {
             assert_eq!(passed, want, "{guess:?} for {o:?} from {start} at {t}");
             let after = arm.plan();
             if want {
-                stood += 1;
+                stood[guess.verdict as usize] += 1;
                 if guess.verdict != REFUSE {
-                    let c = h.check(start, t + guess.wait, guess.place, o.why);
+                    let c = h.check(start, t + guess.wait, guess.place);
                     assert_eq!(after.eta, c.eta, "the harbor works out the arrival itself");
+                }
+                if after.other != NOWHERE {
+                    let leave = if guess.cause == CLEAR {
+                        o.unless
+                    } else {
+                        guess.cause
+                    };
+                    let turn = Plan {
+                        verdict: DIVERT,
+                        place: after.other,
+                        ..Plan::NONE
+                    };
+                    let c = h.check(start, t, turn.place);
+                    let r = &night.requests[o.serve as usize];
+                    assert!(
+                        c.cause == CLEAR
+                            && h.lands(r, turn.place, c.eta).is_ok()
+                            && !(leave == FOG && AT[turn.place as usize].0 >= h.fog()),
+                        "{after:?} offers a berth that will not do"
+                    );
                 }
             } else {
                 fell += 1;
@@ -324,8 +425,8 @@ fn no_policy_can_talk_the_harbor_into_an_illegal_plan() {
             }
         }
     }
-    println!("{stood} guesses stood and {fell} were refused");
-    assert!(stood > 500 && fell > 1500);
+    println!("guesses that stood, by verdict: {stood:?}. {fell} were refused");
+    assert!(stood.iter().all(|n| *n > 20) && fell > 1500, "{stood:?}");
 }
 
 #[test]
@@ -334,10 +435,11 @@ fn known_bad_plans_are_refused() {
     let n = &nights[0].night;
     let mut arm = Arm::new();
     arm.night(n);
-    let h = Harbor::new(n);
+    let mut h = Harbor::new(n);
+    h.seats = [Seat::Unseen; MAX_REQUESTS];
     let o = Order {
         place: FORT,
-        why: HOME,
+        serve: NOBODY,
         unless: CLEAR,
     };
     let good = h.propose(QUAY, 0, o);
@@ -378,6 +480,14 @@ fn known_bad_plans_are_refused() {
                 ..good
             },
         ),
+        (
+            "a refusal with no reason",
+            Plan {
+                verdict: REFUSE,
+                cause: FOG,
+                ..good
+            },
+        ),
         ("no such verdict", Plan { verdict: 7, ..good }),
     ];
     for (why, plan) in bad {
@@ -391,101 +501,338 @@ fn known_bad_plans_are_refused() {
     assert_eq!(arm.call("crew_validate"), 1, "the good plan has to stand");
 }
 
-#[test]
-fn the_cartridge_and_the_reference_live_the_same_nights() {
-    let mut d = Dice(4242);
-    let mut arm = Arm::new();
-    let (mut landed, mut events, mut kinds) = (0, 0, [0; 16]);
-    for _ in 0..160 {
-        let night = wild_night(&mut d);
-        arm.night(&night);
-        arm.set("now", 99);
-        arm.call("harbor_reset");
-        let mut h = Harbor::new(&night);
-        let mut heard = 0;
+/// Where the cartridge keeps the event the reference has just raised.
+fn event_word(e: Event) -> u32 {
+    let (kind, a, b) = match e {
+        Event::Calls(a) => (1, a.into(), 0),
+        Event::Boards(a) => (2, a.into(), 0),
+        Event::Lands(a, p) => (3, a.into(), p),
+        Event::Diverts(a, c) => (4, a.into(), c),
+        Event::Holds(t) => (5, u32::from(t), 0),
+        Event::Stops(c) => (6, c.into(), 0),
+        Event::Docks(a) => (7, a.into(), 0),
+        Event::Relit(dark) => (8, dark.into(), 0),
+        Event::Stays(a, c) => (9, a.into(), c),
+        Event::Full(a) => (10, a.into(), 0),
+        Event::Dark => (11, 0, 0),
+        Event::LastCall => (12, 0, 0),
+        Event::Asks(a) => (13, a.into(), 0),
+        Event::Slips(sooner) => (14, sooner.into(), 0),
+        Event::Reopens(a) => (15, a.into(), 0),
+        Event::Comes(a) => (16, a.into(), 0),
+        Event::Frees(a) => (17, a.into(), 0),
+        Event::Muses => (18, 0, 0),
+    };
+    kind | a << 8 | u32::from(b) << 16
+}
+
+/// The same watch on the cartridge and in the reference, side by side. Without
+/// the cartridge it is only a rehearsal, to see what would happen.
+struct Pair<'n> {
+    arm: Option<Arm<'static>>,
+    h: Harbor<'n>,
+    mate: Mate,
+    heard: usize,
+    kinds: [u32; 19],
+    said: u32,
+    worst: (u32, &'static str),
+}
+
+impl Pair<'_> {
+    fn run(&mut self, name: &'static str, args: &[u32]) {
+        if let Some(arm) = &mut self.arm {
+            arm.call_with(name, args);
+            self.worst = self.worst.max((arm.steps, name));
+        }
+    }
+
+    fn same_state(&mut self) {
+        let h = &self.h;
+        let Some(arm) = &mut self.arm else {
+            return;
+        };
+        for (name, v) in [
+            ("now", h.now),
+            ("node", h.node.into()),
+            ("left", h.left),
+            ("dest", h.dest.into()),
+            ("hold", h.hold),
+            ("eta", h.eta),
+            ("points", h.points),
+            ("relit", h.relit.into()),
+            ("ships", h.ships.into()),
+            ("docked", h.docked.into()),
+            ("asks", h.asks),
+            ("said", h.said),
+            ("quiet", h.quiet),
+        ] {
+            assert_eq!(arm.get(name), u32::from(v), "{name} at minute {}", h.now);
+        }
+        let seats: Vec<u32> = h.seats.iter().map(|s| *s as u32).collect();
+        assert_eq!(arm.words("seats"), seats, "minute {}", h.now);
+        let asked: Vec<u32> = h.asked.iter().map(|a| u32::from(*a)).collect();
+        assert_eq!(arm.words("asked"), asked, "minute {}", h.now);
+    }
+
+    fn same_words(&mut self, want: Option<Speech>, about: &str) {
+        let Some(arm) = &mut self.arm else {
+            return;
+        };
+        let got = arm.said();
+        self.said += u32::from(got.is_some());
+        let want = want
+            .map(|s| words(&s, &|i| message(i as usize).into()))
+            .filter(|w| !w.is_empty());
+        assert_eq!(got, want, "{about} at minute {}", self.h.now);
+    }
+
+    /// Hear the radio out on both sides.
+    fn news(&mut self) {
+        self.same_state();
+        let events = std::mem::take(&mut self.h.events);
+        for (i, e) in events.iter().enumerate() {
+            let word = event_word(*e);
+            if let Some(arm) = &mut self.arm {
+                let at = 0x0200_0000 + (offset("ev") + self.heard % 32 * 4) as u32;
+                let got = arm.bus.r32(at);
+                assert_eq!(got, word, "{e:?} at minute {}", self.h.now);
+            }
+            self.heard += 1;
+            self.kinds[(word & 255) as usize] += 1;
+            self.run("radio", &[]);
+            let want = self.mate.tells(&self.h, *e, i + 1 == events.len());
+            self.same_words(want, &format!("{e:?}"));
+        }
+        if let Some(arm) = &mut self.arm {
+            assert_eq!(arm.get("ev_in") as usize, self.heard);
+        }
+    }
+
+    fn order(&mut self, o: Order, yes: bool) {
+        if let Some(arm) = &mut self.arm {
+            arm.give(o);
+        }
+        for name in ["ask_from_here", "crew_ask", "draw_path", "plan_facts"] {
+            self.run(name, &[]);
+        }
+        let plan = self.h.ask(o);
+        let (told, log) = self.mate.answers(&self.h);
+        self.run("log_way", &[]);
+        self.run("log_book", &[]);
+        if let Some(arm) = &mut self.arm {
+            assert_eq!(arm.plan(), plan, "{o:?} at minute {}", self.h.now);
+            for (l, (id, args)) in log.iter().zip(arm.log(2)) {
+                let line = SAYS[id - PLACES - LINES.len()];
+                assert_eq!(line.name, l.lines[0].name, "{o:?} at minute {}", self.h.now);
+                assert_eq!(args.map(|a| a as u16)[..], l.args.map(|a| a as u16)[..3]);
+            }
+            arm.said();
+        }
+        self.run("say_plan", &[]);
+        self.same_words(Some(told), &format!("{o:?} {plan:?}"));
+        if yes && plan.verdict != REFUSE {
+            self.run("accept_plan", &[]);
+            self.h.send(o);
+            self.news();
+        }
+    }
+
+    /// A whole watch. Every choice comes from the dice and the reference.
+    fn watch(&mut self, d: &mut Dice) {
+        let night = self.h.night;
+        let (slack, leave) = (4 + d.roll(20), d.roll(3) != 0);
+        self.news();
         loop {
-            if d.roll(14) == 0 {
+            while self.h.asks != 0 {
+                let (i, yes) = (self.h.asks.trailing_zeros() as u8, d.roll(2) == 0);
+                self.run("harbor_answer", &[i.into(), yes.into()]);
+                self.h.answer(i, yes);
+                self.news();
+            }
+            if d.roll(slack) == 0 {
+                let o = fair_order(d, &self.h);
                 // Aim at somebody now and then, or nothing is ever carried.
-                let mut o = any_order(&mut d);
-                let r = &night.requests[d.roll(night.requests.len() as u32) as usize];
-                if d.roll(4) != 0 {
-                    (o.place, o.why) = (if d.roll(2) == 0 { r.from } else { r.to }, r.need);
-                }
-                for (k, v) in [
-                    ("a_place", o.place),
-                    ("a_why", o.why),
-                    ("a_unless", o.unless),
-                ] {
-                    arm.set(k, v.into());
-                }
-                arm.call("ask_from_here");
-                arm.call("crew_ask");
-                assert_eq!(arm.get("p_verdict"), u32::from(h.send(o).verdict));
-                if arm.get("p_verdict") != u32::from(REFUSE) {
-                    arm.call("accept_plan");
-                }
-            }
-            for (name, v) in [
-                ("now", h.now),
-                ("node", h.node.into()),
-                ("left", h.left),
-                ("dest", h.dest.into()),
-                ("hold", h.hold),
-                ("points", h.points),
-                ("relit", h.relit.into()),
-            ] {
-                assert_eq!(arm.get(name), u32::from(v), "{name} at minute {}", h.now);
-            }
-            for (i, s) in h.seats.iter().enumerate() {
-                let got = arm.bus.r32(0x0200_0000 + (offset("seats") + i * 4) as u32);
-                assert_eq!(got, *s as u32, "passenger {i} at minute {}", h.now);
-            }
-            for e in &h.events[heard..] {
-                let e = match *e {
-                    Event::Calls(a) => 1 | u32::from(a) << 8,
-                    Event::Boards(a) => 2 | u32::from(a) << 8,
-                    Event::Lands(a, p) => 3 | u32::from(a) << 8 | u32::from(p) << 16,
-                    Event::Diverts(a, c) => 4 | u32::from(a) << 8 | u32::from(c) << 16,
-                    Event::Holds(t) => 5 | u32::from(t) << 8,
-                    Event::Stops(c) => 6 | u32::from(c) << 8,
-                    Event::Docks(a) => 7 | u32::from(a) << 8,
-                    Event::Relit(dark) => 8 | u32::from(dark) << 8,
-                    Event::Stays(a, c) => 9 | u32::from(a) << 8 | u32::from(c) << 16,
-                    Event::Full(a) => 10 | u32::from(a) << 8,
-                    Event::Dark => 11,
-                    Event::LastCall => 12,
+                let i = d.roll(night.requests.len() as u32) as usize;
+                let r = &night.requests[i];
+                let to = match self.h.seats[i] {
+                    Seat::Aboard => Some(r.to),
+                    Seat::Waiting => Some(r.from),
+                    _ => None,
                 };
-                let got = events_slot(&mut arm, heard);
-                heard += 1;
-                kinds[(e & 15) as usize] += 1;
-                assert_eq!(got, e, "event {heard} at minute {}", h.now);
-                events += 1;
+                let o = match to {
+                    Some(place) if d.roll(4) != 0 => Order {
+                        place,
+                        serve: i as u8,
+                        unless: if leave { 1 + d.byte(3) } else { o.unless },
+                    },
+                    _ => o,
+                };
+                self.order(o, d.roll(6) != 0);
+            } else if self.h.dest != NOWHERE && d.roll(60) == 0 {
+                self.run("harbor_cancel", &[]);
+                self.h.cancel();
+                if let Some(arm) = &mut self.arm {
+                    arm.said();
+                }
+                self.run("say_halt", &[]);
+                let want = self.mate.halts(&self.h);
+                self.same_words(Some(want), "called off");
             }
-            assert_eq!(arm.get("ev_in") as usize, heard, "minute {}", h.now);
-            let go_on = h.tick();
-            arm.call("harbor_tick");
-            assert_eq!(arm.get("over") == 1, !go_on, "minute {}", h.now);
+            if d.roll(12) == 0 {
+                let place = d.byte(PLACES);
+                self.run("say_berth", &[place.into()]);
+                let want = self.mate.berth(&self.h, place);
+                self.same_words(want, "a card");
+            }
+            let go_on = self.h.tick();
+            self.run("harbor_tick", &[]);
+            if let Some(arm) = &mut self.arm {
+                let over = arm.get("over") == 1;
+                assert_eq!(over, !go_on, "minute {}", self.h.now);
+            }
+            self.news();
             if !go_on {
-                break;
+                return;
             }
         }
-        landed += h.seats.iter().filter(|s| **s == Seat::Done).count();
     }
-    println!("160 random nights, {landed} landed, {events} events matched, by kind {kinds:?}");
-    assert!(kinds[1..=12].iter().all(|n| *n > 2), "{kinds:?}");
+}
+
+#[test]
+fn the_cartridge_and_the_reference_live_the_same_nights() {
+    let mut authored: Vec<Night> = campaign().into_iter().map(|s| s.night).collect();
+    authored.extend(open_water().into_iter().map(|s| s.night));
+    let (mut landed, mut kinds, mut said, mut worst) = (0, [0; 19], 0, (0, ""));
+    let (mut lived, mut rehearsed) = (0, 0);
+    for seed in 1..60_000 {
+        let few = (1..19).any(|k| kinds[k] < 4);
+        if seed > 70 && !few {
+            break;
+        }
+        let mut d = Dice((seed * 7919) | 1);
+        let wild = wild_night(&mut d);
+        let night = authored.get(seed as usize / 2).filter(|_| seed % 2 == 0);
+        let night = night.unwrap_or(&wild);
+        let pair = |arm| Pair {
+            arm,
+            h: Harbor::new(night),
+            mate: Mate::default(),
+            heard: 0,
+            kinds: [0; 19],
+            said: 0,
+            worst: (0, ""),
+        };
+        // Look for the rare things first, and live those nights too.
+        let mut p = pair(None);
+        p.watch(&mut Dice(d.0));
+        rehearsed += 1;
+        if seed > 70 && !(1..19).any(|k| kinds[k] < 4 && p.kinds[k] > 0) {
+            continue;
+        }
+        let mut arm = Arm::new();
+        arm.night(night);
+        arm.set("now", 99);
+        arm.call("harbor_reset");
+        p = pair(Some(arm));
+        p.watch(&mut d);
+        lived += 1;
+        landed += p.h.seats.iter().filter(|s| **s == Seat::Done).count();
+        said += p.said;
+        worst = worst.max(p.worst);
+        for (k, n) in kinds.iter_mut().zip(p.kinds) {
+            *k += n;
+        }
+    }
+    println!(
+        "{lived} nights of {rehearsed}, {landed} landed, {said} speeches word for word, events by kind {kinds:?}, longest {worst:?}"
+    );
+    assert!(kinds[1..].iter().all(|n| *n > 3), "{kinds:?}");
     assert!(landed > 60, "only {landed} were ever landed");
 }
 
-fn events_slot(arm: &mut Arm, n: usize) -> u32 {
-    arm.bus
-        .r32(0x0200_0000 + (offset("ev") + n % 32 * 4) as u32)
+/// One minute from any state at all. Some turns of a voyage come once in a
+/// hundred thousand watches, so they are set up here instead of waited for.
+#[test]
+fn any_minute_ends_the_same_on_the_cartridge() {
+    let mut d = Dice(0x1932);
+    let (mut rare, mut run) = ([0; 2], 0);
+    for round in 0..40_000u32 {
+        let night = wild_night(&mut d);
+        let (mut h, _, _) = moment(&mut d, &night);
+        h.order = fair_order(&mut d, &h);
+        if d.roll(2) == 0 {
+            (h.node, h.docked) = (d.byte(NODES), false);
+        }
+        h.next = h.node;
+        h.left = d.roll(3) as u16;
+        h.dest = match d.roll(3) {
+            0 => d.byte(PLACES),
+            _ => h.order.place,
+        };
+        h.eta = h.now + d.roll(60) as u16;
+        h.events.clear();
+        let before = h.clone();
+        h.tick();
+        // She comes alongside on the way, before she waits or gives up.
+        let off =
+            h.dest != NOWHERE && h.node != before.dest && h.left == 0 && h.docked != before.docked;
+        // The berth she turned for is open, but not to them any more.
+        let shut = before.dest != before.order.place
+            && h.node != before.dest
+            && h.check(before.node, h.now, before.dest).cause == CLEAR
+            && h.events
+                .iter()
+                .any(|e| matches!(e, Event::Diverts(..) | Event::Holds(_) | Event::Stops(_)));
+        let known = [off, shut];
+        if round % 50 != 0 && !(0..2).any(|i| known[i] && rare[i] < 40) {
+            continue;
+        }
+        (0..2).for_each(|i| rare[i] += u32::from(known[i]));
+        run += 1;
+        let mut arm = Arm::new();
+        arm.night(&night);
+        arm.ask(&before, before.node, before.now, before.order);
+        for (name, v) in [
+            ("next", before.next.into()),
+            ("left", before.left),
+            ("lit", before.lamp().into()),
+            ("dest", before.dest.into()),
+            ("eta", before.eta),
+            ("o_place", before.order.place.into()),
+            ("o_serve", before.order.serve.into()),
+            ("o_unless", before.order.unless.into()),
+        ] {
+            arm.set(name, v.into());
+        }
+        arm.call("harbor_tick");
+        let mut p = Pair {
+            arm: Some(arm),
+            h,
+            mate: Mate::default(),
+            heard: 0,
+            kinds: [0; 19],
+            said: 0,
+            worst: (0, ""),
+        };
+        p.same_state();
+        for (i, e) in p.h.events.iter().enumerate() {
+            let at = 0x0200_0000 + ((offset("ev") + i * 4) as u32);
+            let got = p.arm.as_mut().expect("the cartridge").bus.r32(at);
+            assert_eq!(got, event_word(*e), "{e:?} after {:?}", before.order);
+        }
+    }
+    println!(
+        "{run} minutes; alongside on the way {}, shut to them {}",
+        rare[0], rare[1]
+    );
+    assert!(rare.iter().all(|n| *n >= 20), "{rare:?}");
 }
 
 #[test]
-fn the_slip_opens_on_a_reason_that_is_true() {
+fn the_slip_offers_everybody_the_voyage_could_serve() {
     let mut d = Dice(7);
     let mut arm = Arm::new();
-    let (mut honest, mut reasons) = (0, [0; 4]);
+    let (mut people, mut nobody) = (0, 0);
     for _ in 0..120 {
         let night = wild_night(&mut d);
         arm.night(&night);
@@ -493,68 +840,97 @@ fn the_slip_opens_on_a_reason_that_is_true() {
             let (h, start, t) = moment(&mut d, &night);
             let o = any_order(&mut d);
             arm.ask(&h, start, t, o);
-            arm.cpu.reg_set(Mode::User, 0, o.place.into());
-            let why = arm.call("crew_reason") as u8;
-            assert_eq!(why, h.reason_for(o.place), "{o:?}");
-            let nobody = o.place == EAST && !h.seats.contains(&Seat::Aboard);
-            assert!(h.honest(o.place, why) || nobody, "{o:?} opens on {why}");
-            honest += u32::from(h.honest(o.place, why));
-            reasons[why as usize] += 1;
+            let first = arm.call_with("crew_serve_for", &[o.place.into()]) as u8;
+            assert_eq!(first, h.serve_for(o.place), "{o:?}");
+            assert!(h.serves(o.place, first), "{o:?} opens on {first}");
+            let mut seen = vec![first];
+            loop {
+                let last = seen[seen.len() - 1];
+                let args = [o.place.into(), last.into(), 1];
+                let next = arm.call_with("crew_next_serve", &args) as u8;
+                assert_eq!(next, h.next_serve(o.place, last, false));
+                let args = [o.place.into(), next.into(), 9];
+                assert_eq!(arm.call_with("crew_next_serve", &args) as u8, last);
+                if next == first {
+                    break;
+                }
+                seen.push(next);
+            }
+            let all = (0..MAX_REQUESTS as u8).filter(|i| h.serves(o.place, *i));
+            if first == NOBODY {
+                assert_eq!(all.count(), 0);
+                nobody += 1;
+            } else {
+                assert_eq!(all.count(), seen.len());
+                people += seen.len();
+            }
         }
     }
-    println!("{honest} honest, by reason {reasons:?}");
-    assert!(reasons.iter().all(|n| *n > 100), "{reasons:?}");
+    println!("{people} people offered, {nobody} slips for nobody");
+    assert!(people > 3000 && nobody > 50);
 }
 
+/// Whom she serves decides where she goes when the plan breaks, and the
+/// exception decides whether she may turn at all.
 #[test]
-fn a_reason_or_an_exception_alone_changes_the_plan() {
-    let (mut by_reason, mut by_leave) = (Vec::new(), Vec::new());
+fn the_person_or_the_exception_alone_changes_the_voyage() {
+    let (mut by_person, mut by_leave) = ([0; 8], [0; 8]);
     let nights = campaign();
-    for s in &nights {
+    for (n, s) in nights.iter().enumerate() {
         let mut h = Harbor::new(&s.night);
+        h.node = FORT;
+        let fares = s.night.requests.len();
         for now in (0..300).step_by(20) {
             h.now = now;
-            for place in 0..PLACES as u8 {
-                let plan = |why, unless| h.propose(FORT, now, Order { place, why, unless });
-                for why in 0..4 {
-                    if plan(why, 0) != plan((why + 1) % 4, 0) {
-                        by_reason.push((&s.title, now, place, why));
-                    }
-                    for unless in 1..4 {
-                        if plan(why, 0) != plan(why, unless) {
-                            by_leave.push((&s.title, now, place, why, unless));
-                        }
-                    }
+            h.ships = s.night.taken[now as usize] & !(1 << FORT);
+            for (a, b) in (0..fares).flat_map(|a| (a + 1..fares).map(move |b| (a, b))) {
+                h.seats = [Seat::Unseen; MAX_REQUESTS];
+                (h.seats[a], h.seats[b]) = (Seat::Aboard, Seat::Aboard);
+                for place in [s.night.requests[a].to, s.night.requests[b].to] {
+                    let plan = |serve: usize, unless| {
+                        let serve = serve as u8;
+                        let p = h.propose(
+                            FORT,
+                            now,
+                            Order {
+                                place,
+                                serve,
+                                unless,
+                            },
+                        );
+                        (p.verdict, p.place, p.wait)
+                    };
+                    by_person[n] += (1..4).filter(|u| plan(a, *u) != plan(b, *u)).count();
+                    by_leave[n] += (1..4).filter(|u| plan(a, *u) != plan(a, 0)).count();
                 }
             }
         }
     }
-    println!(
-        "{} pairs by reason, {} by exception",
-        by_reason.len(),
-        by_leave.len()
-    );
-    assert!(by_reason.len() >= 8 && by_leave.len() >= 8);
-    // Without trouble, neither word may change anything.
+    println!("plans changed on each night, by person {by_person:?}, by exception {by_leave:?}");
+    assert!(by_person[1..].iter().filter(|n| **n > 0).count() >= 6);
+    assert!(by_leave[1..].iter().filter(|n| **n > 0).count() >= 6);
+    // Without trouble, neither may change anything.
     let calm = Night {
         tide: [60; TABLE],
         fog: [NO_FOG; TABLE],
         taken: [0; TABLE],
         flags: [LAMP; TABLE],
-        requests: Vec::new(),
+        requests: nights[1].night.requests.clone(),
     };
-    let h = Harbor::new(&calm);
-    let plans: Vec<Plan> = (0..16)
+    let mut h = Harbor::new(&calm);
+    (h.seats[0], h.seats[1]) = (Seat::Aboard, Seat::Aboard);
+    let plans: Vec<_> = (0..8)
         .map(|i| {
-            h.propose(
+            let p = h.propose(
                 QUAY,
                 0,
                 Order {
                     place: HALT,
-                    why: i % 4,
-                    unless: i / 4,
+                    serve: i % 2,
+                    unless: i / 2,
                 },
-            )
+            );
+            (p.verdict, p.place, p.eta)
         })
         .collect();
     assert!(plans.iter().all(|p| *p == plans[0]));
@@ -562,8 +938,8 @@ fn a_reason_or_an_exception_alone_changes_the_plan() {
 
 #[test]
 fn every_night_can_be_won_and_later_ones_reward_leave() {
-    let mut gain = 0;
-    for (i, s) in campaign().iter().enumerate() {
+    let mut gain = Vec::new();
+    for s in campaign() {
         let (best, orders) = solve(&s.night, 200);
         let most = s.fares.len() as u16 * 3;
         assert!(best * 4 >= most * 3, "{}: {best} of {most}", s.title);
@@ -572,11 +948,76 @@ fn every_night_can_be_won_and_later_ones_reward_leave() {
         assert!(0 < one && one < two && two < three && three <= best);
         // Somebody who only follows the cards does better with leave to turn.
         let [with, without] = [true, false].map(|l| solve_by_the_card(&s.night, 200, l));
-        gain += u32::from(with > without && i > 0);
+        gain.push(with.saturating_sub(without));
+        println!(
+            "{}: best {best} of {most}, by the card {with}, without leave {without}",
+            s.title
+        );
     }
-    assert!(gain >= 5, "leave to turn only helps on {gain} nights");
-    let shifts = open_water();
-    assert_eq!(shifts.len(), 24);
+    assert_eq!(gain[0], 0, "the first night needs no leave");
+    let nights = gain.iter().filter(|g| **g > 0).count();
+    assert!(nights >= 4, "leave to turn only helps on {nights} nights");
+    assert_eq!(open_water().len(), 24);
+}
+
+/// What the briefings say about a night is so.
+#[test]
+fn the_briefings_tell_the_truth() {
+    let nights = campaign();
+    let claims = |n: usize, words: &str| {
+        let said = nights[n - 1].brief.concat();
+        assert!(said.contains(words), "night {n} no longer says {words:?}");
+        Harbor::new(&nights[n - 1].night)
+    };
+    let plain = |place, serve| Order {
+        place,
+        serve,
+        unless: 0,
+    };
+
+    let h = claims(4, "Two coasters in tonight");
+    let ships = (0..PLACES).map(|p| {
+        let there = |t: usize| h.night.taken[t] >> p & 1;
+        (1..TABLE).filter(|t| there(*t) > there(*t - 1)).count()
+    });
+    assert_eq!(ships.sum::<usize>(), 2);
+
+    let mut h = claims(5, "There is a gap in the bank now.");
+    assert!(!h.lamp());
+    let ede = (0..h.night.requests.len() as u8)
+        .find(|i| h.night.requests[*i as usize].to == LIGHT)
+        .expect("somebody for the rock");
+    assert_eq!(h.seats[ede as usize], Seat::Aboard);
+    assert_eq!(h.ask(plain(LIGHT, ede)).verdict, GO);
+    claims(5, "It will not last.");
+    let shut = (1..MINUTES).find(|t| {
+        h.now = *t;
+        h.ask(plain(LIGHT, ede)).verdict != GO
+    });
+    println!("the gap shuts at minute {shut:?}");
+    assert!(shut.is_some_and(|t| t < 120));
+
+    let h = claims(6, "At orange on the board");
+    let springs = (0..MINUTES).filter(|t| h.level(*t) >= SPRING).count();
+    assert!(springs > 30);
+
+    let h = claims(
+        7,
+        "A coaster is due in the river, the tide is on the turn and fog is due by half past ten",
+    );
+    let way = streams(h.night).into_iter().find(|w| *w != 0);
+    assert_eq!(way, Some(EBBING));
+    // Fog counts from the first channel it reaches.
+    let reach = CHANNELS.iter().map(Channel::fog_x).max().expect("channels");
+    let in_fog = (0..MINUTES as usize).find(|t| h.night.fog[*t] <= reach);
+    println!("fog from minute {in_fog:?}");
+    assert!(in_fog.is_some_and(|t| (60..=150).contains(&t)));
+    assert!((1..90).any(|t| h.night.taken[t] >> INFIRMARY & 1 != 0));
+
+    let h = claims(8, "Seven names tonight");
+    assert_eq!(h.night.requests.len(), 7);
+    let (landed, _) = land_most(h.night, 400);
+    assert_eq!(landed, 7, "all seven can be landed");
 }
 
 #[test]

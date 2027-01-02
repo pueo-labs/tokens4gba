@@ -14,6 +14,7 @@
 .include "text.s"
 .include "crew.s"
 .include "clock.s"
+.include "says.s"
 .include "save.s"
 .include "panorama.s"
 .include "play.s"

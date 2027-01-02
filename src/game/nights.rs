@@ -4,12 +4,14 @@ use super::paint::speck;
 use super::rules::*;
 
 /// A person or a load, and how the radio tells it.
+#[derive(Clone)]
 pub struct Fare {
     pub request: Request,
     pub name: String,
     pub card: String,
 }
 
+#[derive(Clone)]
 pub struct Shift {
     pub title: String,
     pub night: Night,
@@ -22,22 +24,27 @@ pub struct Shift {
     pub song: u8,
 }
 
-/// What the card says about where somebody may land. It states
-/// `Harbor::lands` in words, and a test reads it back.
+/// What the card says about where somebody may land. It is written from the
+/// landing rule itself, and a test reads it back. That nobody wants to land
+/// where they started goes without saying.
 pub fn rule(r: &Request) -> String {
-    let to = format!("\x01{}\x02", super::text::PLACES[r.to as usize]);
-    if r.strict {
-        return format!("Only {to} will do.");
-    }
-    match (r.need, r.to) {
-        (DOCTOR, INFIRMARY) => format!("{to}, or East Pier."),
-        (DOCTOR, EAST) => format!("{to}, or the Infirmary."),
-        (TRAIN, QUAY) => format!("{to}, or Salt Halt."),
-        (TRAIN, HALT) => format!("{to}, or Town Quay."),
-        (HOME, _) => format!("{to}, or any other hearth."),
-        (CARGO, HALT) => format!("{to}, Town Quay. East Pier in a flood."),
-        (CARGO, _) => "\x01Town Quay\x02, or East Pier in a flood.".into(),
-        _ => panic!("no words for a reason that {to} does not serve"),
+    let name = |p: u8| super::text::PLACES[p as usize];
+    let to = format!("\x01{}\x02", name(r.to));
+    let wet = |p: u8| p == EAST && r.need != DOCTOR;
+    let other: Vec<u8> = (0..PLACES as u8)
+        .filter(|p| {
+            *p != r.to && *p != r.from && !r.strict && SERVES[*p as usize] >> r.need & 1 != 0
+        })
+        .collect();
+    match other[..] {
+        [] if wet(r.to) => format!("{to}, and only in a flood."),
+        [] => format!("Only {to} will do."),
+        _ if r.need == HOME => format!("{to}, or any other hearth."),
+        [p] if wet(p) => format!("{to}. {} in a flood.", name(p)),
+        [p] if wet(r.to) => format!("\x01{}\x02, or {} in a flood.", name(p), name(r.to)),
+        [p] => format!("{to}, or {}.", name(p)),
+        [p, q] if wet(q) => format!("{to}, {}. {} in a flood.", name(p), name(q)),
+        _ => panic!("no words for {other:?}"),
     }
 }
 
@@ -213,9 +220,9 @@ pub fn campaign() -> Vec<Shift> {
         f,
         &[
             "Evening, Dispatch. I am Wren, mate of the \x01Marigold\x02. I steer. You say where.",
-            "Point at a berth and press \x01A\x02. Say where and why, and say it true. I can see who is aboard.",
+            "Point at a berth and press \x01A\x02. Say where, and for whom. If it goes wrong, I look after them.",
             "I answer with a plan, and nothing moves until you say yes. I carry \x01two\x02 at a time.",
-            "The clock waits while you read or point. Hold \x01R\x02 to run it. We go off watch at \x01one\x02.",
+            "The clock runs while we sail. Lying still, it waits: hold \x01R\x02 to run it. We go off watch at \x01one\x02.",
             "\x01SELECT\x02 lists who needs us. \x01L\x02 turns to the next card at a berth.",
         ],
         "All quiet, all ashore. You have a good voice for this, Dispatch.",
@@ -294,7 +301,7 @@ pub fn campaign() -> Vec<Shift> {
         &[
             "See the mud? The board on the right is the water. The \x01flats\x02 want it at blue, the \x01marsh creek\x02 at green.",
             "I carry the tide table. If you say nothing else, I will wait for the water.",
-            "But say \x01unless the tide shuts it\x02 and I may turn to another berth for the same reason.",
+            "But say \x01unless the tide shuts it\x02 and I may turn to another berth that will do for them.",
             "A turn you gave me leave for counts \x01in full\x02. Changing your mind for them counts less.",
             "Some folk do not mind where they land. Some mind very much. Read the card.",
         ],
@@ -391,7 +398,7 @@ pub fn campaign() -> Vec<Shift> {
         &[
             "Fog tonight. It comes off the sea and it does not read my table.",
             "While the \x01light\x02 turns I can feel my way through it, at half speed.",
-            "Say \x01unless fog shuts it\x02 and I will keep to clear water instead, if the reason allows.",
+            "Say \x01unless fog shuts it\x02 and I will keep to clear water instead, if they can land there.",
         ],
         "Fog or no fog, everyone ashore. The rocks can keep their breath.",
         "Let us take that night again, and be away before the white comes in.",
@@ -478,7 +485,7 @@ pub fn campaign() -> Vec<Shift> {
         f,
         &[
             "Two coasters in tonight, and they take the berths they like, whenever they like.",
-            "Say \x01unless it is taken\x02 and I will find another berth for the same reason.",
+            "I can wait for one to sail. Say \x01unless it is taken\x02 and I will find them another berth instead.",
             "And \x01East Pier\x02 is kept clear for the medic. I will not lay cargo there, whoever asks.",
         ],
         "Everyone ashore, and not one crate on the medic's pier. That is down to you.",
@@ -548,7 +555,7 @@ pub fn campaign() -> Vec<Shift> {
                 period: 420.0,
             },
             &[
-                (0, 196),
+                (0, 216),
                 (20, 232),
                 (56, 240),
                 (80, 176),
@@ -740,7 +747,7 @@ pub fn campaign() -> Vec<Shift> {
         f,
         &[
             "There is fever at the fort and two doctors on the wrong shores.",
-            "A coaster is in the river, the tide is going and fog is due by half past ten.",
+            "A coaster is due in the river, the tide is on the turn and fog is due by half past ten.",
             "I know your voice by now. I will put up the exception you use most. Change it when I am wrong.",
         ],
         "Both doctors, one boat, and everyone where they should be.",
@@ -847,6 +854,7 @@ pub fn campaign() -> Vec<Shift> {
         &[
             "Glass is falling, Dispatch. Rain, a spring tide and the bank standing off the rock.",
             "If the \x01lamp\x02 goes, Ede has to be out there. I would carry him first, but it is your watch.",
+            "Seven names tonight. I have been over it twice, and it \x01can\x02 be done. Not easily.",
             "Whatever comes, I will tell you what I can do and what I will not. Ready when you are.",
         ],
         "It is getting light. Look at that. Every lamp in town is still on.",
@@ -856,27 +864,185 @@ pub fn campaign() -> Vec<Shift> {
     out
 }
 
-const WHO: [(&str, u8, &str); 16] = [
-    ("Nurse Pell", DOCTOR, "On shift, and never yet late."),
-    ("Dr Amsel", DOCTOR, "Still learning which pier is which."),
-    ("Mr Finch", DOCTOR, "Chest pains, and making jokes."),
-    ("Medicine", DOCTOR, "Small bottles. Mind the swell."),
-    ("The choir", TRAIN, "Nine voices, one ticket."),
-    ("Pilot Roe", TRAIN, "Cold, wet, and owed a train."),
-    ("Mail", TRAIN, "Six bags, and one is ticking."),
-    ("A bride", TRAIN, "A day early, or a year late."),
-    ("Mrs Oake", HOME, "The goat has been at the door again."),
-    ("Nell", HOME, "She has walked home in worse."),
-    ("Old Brandt", HOME, "Says the tide is late. It is not."),
-    ("Two cousins", HOME, "One map between them, upside down."),
+/// Who turns up in open water, what they travel for, and how their own small
+/// story goes from shift to shift.
+const WHO: [(&str, u8, [&str; 5]); 16] = [
+    (
+        "Nurse Pell",
+        DOCTOR,
+        [
+            "On shift, and never yet late.",
+            "Has a letter from the city. Unopened.",
+            "The city wants her. She has not said.",
+            "Wrote back. Will not say what.",
+            "She is staying. She told me first.",
+        ],
+    ),
+    (
+        "Dr Amsel",
+        DOCTOR,
+        [
+            "Still learning which pier is which.",
+            "Has drawn a map. It is mostly right.",
+            "Delivered twins in a waiting room.",
+            "Somebody paid in eels.",
+            "Knows every pier. Asks anyway.",
+        ],
+    ),
+    (
+        "Mr Finch",
+        DOCTOR,
+        [
+            "Chest pains, and making jokes.",
+            "New pills. Old jokes.",
+            "Walks to the boat now, for his heart.",
+            "Jokes about Nurse Pell. Kind ones.",
+            "Nearly well. He nearly cried.",
+        ],
+    ),
+    (
+        "Medicine",
+        DOCTOR,
+        [
+            "Small bottles. Mind the swell.",
+            "For a fever. It is going down.",
+            "Cough mixture, forty bottles of it.",
+            "Half the order. It is a quiet winter.",
+            "One box. Hardly anybody is ill.",
+        ],
+    ),
+    (
+        "The choir",
+        TRAIN,
+        [
+            "Nine voices, one ticket.",
+            "Eight voices. The bass has a cold.",
+            "The bass is back, and flat.",
+            "They have a contest in the city.",
+            "Second place. They sang all the way.",
+        ],
+    ),
+    (
+        "Pilot Roe",
+        TRAIN,
+        [
+            "Cold, wet, and owed a train.",
+            "The train was late. Roe was not.",
+            "Has a niece at the end of the line.",
+            "Taking the niece a ship in a bottle.",
+            "The niece wants to be a pilot now.",
+        ],
+    ),
+    (
+        "Mail",
+        TRAIN,
+        [
+            "Six bags, and one is ticking.",
+            "It was an alarm clock. Seven bags.",
+            "One letter is for me. I can wait.",
+            "Two bags, and a parcel that purrs.",
+            "A postcard for you. No name on it.",
+        ],
+    ),
+    (
+        "A bride",
+        TRAIN,
+        [
+            "A day early, or a year late.",
+            "Married. Going back for the flowers.",
+            "Showing him the sea. He is seasick.",
+            "Off to fetch her mother's recipe.",
+            "Three of them now. The small one waves.",
+        ],
+    ),
+    (
+        "Mrs Oake",
+        HOME,
+        [
+            "The goat has been at the door again.",
+            "The goat ate the door.",
+            "New door. The goat approves.",
+            "There is a second goat. Nobody knows how.",
+            "Three goats. She is delighted.",
+        ],
+    ),
+    (
+        "Nell",
+        HOME,
+        [
+            "She has walked home in worse.",
+            "Learning the accordion. Be kind.",
+            "Two tunes now, both the same.",
+            "Played at the quay. Somebody danced.",
+            "Plays on Fridays, for money.",
+        ],
+    ),
+    (
+        "Old Brandt",
+        HOME,
+        [
+            "Says the tide is late. It is not.",
+            "Found his father's tide book.",
+            "Is teaching the tide book to a boy.",
+            "The boy corrected him. He is so proud.",
+            "Gave the boy the book. Kept the hat.",
+        ],
+    ),
+    (
+        "Two cousins",
+        HOME,
+        [
+            "One map between them, upside down.",
+            "They turned the map. Wrong map.",
+            "A map each now. They disagree.",
+            "Opened a map shop. I said nothing.",
+            "No map tonight. They know the way.",
+        ],
+    ),
     (
         "Eel boxes",
         CARGO,
-        "Live, for the morning market. It kicks.",
+        [
+            "Live, for the morning market. It kicks.",
+            "One got out. I am not looking for it.",
+            "It lives in the bilge now. It is fine.",
+            "These are its cousins, I think.",
+            "I call it Harbormaster. It answers.",
+        ],
     ),
-    ("Lamp oil", CARGO, "Four drums, one dented."),
-    ("Timber", CARGO, "Planks for the yard, still wet."),
-    ("A piano", CARGO, "Out of tune, and heavier than it looks."),
+    (
+        "Lamp oil",
+        CARGO,
+        [
+            "Four drums, one dented.",
+            "Four drums. The dent is fixed.",
+            "One for the light, three for the town.",
+            "Left over from the gale. Smells of it.",
+            "Last of the year. The nights are short.",
+        ],
+    ),
+    (
+        "Timber",
+        CARGO,
+        [
+            "Planks for the yard, still wet.",
+            "Ribs, by the shape. Somebody builds.",
+            "It is a boat. They will not say whose.",
+            "Paint too. Blue, like ours.",
+            "A name board, face down. I peeked.",
+        ],
+    ),
+    (
+        "A piano",
+        CARGO,
+        [
+            "Out of tune, and heavier than it looks.",
+            "Tuned. Still heavy.",
+            "It is for the choir. They wept.",
+            "Back for repair. The bass sat on it.",
+            "Mended. Somebody played it on deck.",
+        ],
+    ),
 ];
 
 pub const SHIFTS: usize = 24;
@@ -887,13 +1053,13 @@ fn open_shift(seed: u32) -> Shift {
     let roll = |k: i32, n: u32| (speck(k, 7, seed) * n as f32 * 0.9999) as u32;
     let mut fares = Vec::new();
     let mut used = Vec::new();
-    for i in 0..6i32 {
+    for i in 0..7i32 {
         let mut who = roll(100 + i, 16) as usize;
         while used.contains(&who) {
             who = (who + 1) % 16;
         }
         used.push(who);
-        let (name, need, word) = WHO[who];
+        let (name, need, story) = WHO[who];
         let goals: Vec<u8> = (0..PLACES as u8)
             .filter(|p| SERVES[*p as usize] >> need & 1 != 0 && !(need == CARGO && *p == EAST))
             .collect();
@@ -902,7 +1068,7 @@ fn open_shift(seed: u32) -> Shift {
         if from == to {
             from = if to == QUAY { HALT } else { QUAY };
         }
-        let appears = i as u16 * 32 + roll(400 + i, 20) as u16;
+        let appears = i as u16 * 34 + roll(400 + i, 16) as u16;
         let due = (appears + 85 + roll(500 + i, 50) as u16).min(292);
         let only = roll(600 + i, 4) == 0;
         fares.push(fare(
@@ -913,7 +1079,7 @@ fn open_shift(seed: u32) -> Shift {
             if only { Only } else { Any },
             appears,
             due,
-            word,
+            story[0],
         ));
     }
     let weather = roll(1, 4);
@@ -937,11 +1103,12 @@ fn open_shift(seed: u32) -> Shift {
         CALM.to_vec()
     };
     let busy = [QUAY, HALT, INFIRMARY][roll(9, 3) as usize];
+    let next = if busy == HALT { QUAY } else { HALT };
     let from = 30 + roll(10, 150) as u16;
     let night = night(
         tide,
         &fog,
-        &[(busy, from, from + 60)],
+        &[(busy, from, from + 60), (next, from + 75, from + 120)],
         &[],
         weather == 2,
         &fares,
@@ -958,92 +1125,139 @@ fn open_shift(seed: u32) -> Shift {
     }
 }
 
-/// Play the best sequence of orders a beam search can find.
-/// Returns the points and the orders with the minute each was given.
-pub fn solve(night: &Night, width: usize) -> (u16, Vec<(u16, Order)>) {
-    search(night, width, 4, true)
+/// Something the player does. Anybody who is not let off stays aboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    Give(Order),
+    LetOff(u8),
+}
+
+/// What a player did, and the minute of each.
+pub type Log = Vec<(u16, Act)>;
+
+/// Play the best sequence of orders a beam search can find. Trying fewer orders
+/// leaves more room in the beam, so it looks both ways.
+pub fn solve(night: &Night, width: usize) -> (u16, Log) {
+    let [free, plain] = [true, false].map(|swap| search(night, width, 4, swap, &|h| h.points));
+    if plain.0 > free.0 { plain } else { free }
 }
 
 /// The same search by a dispatcher who only ever asks for the berth on the
 /// card, with or without leave to turn.
 pub fn solve_by_the_card(night: &Night, width: usize, leave: bool) -> u16 {
-    search(night, width, if leave { 4 } else { 1 }, false).0
+    search(night, width, if leave { 4 } else { 1 }, false, &|h| {
+        h.points
+    })
+    .0
 }
 
-fn search(night: &Night, width: usize, exceptions: u8, swap: bool) -> (u16, Vec<(u16, Order)>) {
-    let mut beam = vec![(Harbor::new(night), Vec::new())];
-    let mut best: (u16, Vec<(u16, Order)>) = (0, Vec::new());
-    while !beam.is_empty() {
-        let mut next: Vec<(Harbor, Vec<(u16, Order)>)> = Vec::new();
-        for (h, log) in &beam {
-            let mut options: Vec<Option<Order>> = vec![None];
-            for (i, r) in night.requests.iter().enumerate() {
-                let order = |place, unless| {
-                    Some(Order {
-                        place,
-                        why: r.need,
-                        unless,
-                    })
-                };
-                match h.seats[i] {
-                    Seat::Waiting if r.from != h.node => options.push(order(r.from, 0)),
-                    Seat::Aboard => {
-                        options.extend((0..exceptions).map(|u| order(r.to, u)));
-                        options.extend(
-                            (0..PLACES as u8)
-                                .filter(|p| swap && *p != r.to && !r.strict)
-                                .filter(|p| h.swaps(*p, r.need))
-                                .map(|p| order(p, 0)),
-                        );
-                    }
-                    _ => {}
-                }
+/// The most people anybody can find a way to land.
+pub fn land_most(night: &Night, width: usize) -> (u16, Log) {
+    search(night, width, 4, true, &|h| {
+        h.seats.iter().filter(|s| **s == Seat::Done).count() as u16
+    })
+}
+
+/// Every order worth trying from here.
+fn orders(h: &Harbor, exceptions: u8, swap: bool) -> Vec<Order> {
+    let mut out = Vec::new();
+    for (i, r) in h.night.requests.iter().enumerate() {
+        let order = |place, unless| Order {
+            place,
+            serve: i as u8,
+            unless,
+        };
+        match h.seats[i] {
+            Seat::Waiting if r.from != h.node => out.push(order(r.from, 0)),
+            Seat::Aboard => {
+                out.extend((0..exceptions).map(|u| order(r.to, u)));
+                out.extend(
+                    (0..PLACES as u8)
+                        .filter(|p| swap && *p != r.to && h.lands(r, *p, h.now).is_ok())
+                        .map(|p| order(p, 0)),
+                );
             }
-            options.extend([QUAY, FORT, HALT].into_iter().filter_map(|place| {
-                let why = (0..4).find(|w| h.honest(place, *w))?;
-                Some(Some(Order {
-                    place,
-                    why,
-                    unless: 0,
-                }))
-            }));
-            for o in options {
-                let mut h = h.clone();
-                let mut log = log.clone();
+            _ => {}
+        }
+    }
+    out.extend([QUAY, FORT, HALT].map(|place| Order {
+        place,
+        serve: h.serve_for(place),
+        unless: 0,
+    }));
+    out
+}
+
+fn search(
+    night: &Night,
+    width: usize,
+    exceptions: u8,
+    swap: bool,
+    worth: &dyn Fn(&Harbor) -> u16,
+) -> (u16, Log) {
+    let mut beam = vec![(Harbor::new(night), Log::new())];
+    let mut best: (u16, Log) = (0, Log::new());
+    while !beam.is_empty() {
+        let mut next: Vec<(Harbor, Log)> = Vec::new();
+        let mut tried = Vec::new();
+        for (h, log) in &beam {
+            if h.asks != 0 {
+                // Everybody who was asked, let off or not.
+                let who: Vec<u8> = (0..16).filter(|i| h.asks >> i & 1 != 0).collect();
+                for yes in 0..1u32 << who.len() {
+                    let (mut h, mut log) = (h.clone(), log.clone());
+                    for (k, i) in who.iter().enumerate() {
+                        let off = yes >> k & 1 != 0;
+                        h.answer(*i, off);
+                        if off {
+                            log.push((h.now, Act::LetOff(*i)));
+                        }
+                    }
+                    let running = !h.over();
+                    tried.push((h, log, running));
+                }
+                continue;
+            }
+            let mut wait = h.clone();
+            let mut running = true;
+            for _ in 0..8 {
+                running = running && wait.tick();
+            }
+            tried.push((wait, log.clone(), running));
+            for o in orders(h, exceptions, swap) {
+                let (mut h, mut log) = (h.clone(), log.clone());
                 h.events.clear();
-                let mut running = true;
-                if let Some(o) = o {
-                    if h.send(o).verdict == REFUSE {
-                        continue;
-                    }
-                    log.push((h.now, o));
-                    while running && h.dest != NOWHERE {
-                        running = h.tick();
-                    }
-                } else {
-                    for _ in 0..8 {
-                        running = running && h.tick();
-                    }
+                if h.send(o).verdict == REFUSE {
+                    continue;
                 }
-                let early = h.points == best.0 && log.len() < best.1.len();
-                if h.points > best.0 || early {
-                    best = (h.points, log.clone());
+                log.push((h.now, Act::Give(o)));
+                let mut running = !h.over();
+                while running && h.dest != NOWHERE {
+                    running = h.tick();
                 }
-                if running {
-                    next.push((h, log));
-                }
+                tried.push((h, log, running));
+            }
+        }
+        for (h, log, running) in tried {
+            let points = worth(&h);
+            if points > best.0 || points == best.0 && log.len() < best.1.len() {
+                best = (points, log.clone());
+            }
+            if running {
+                next.push((h, log));
             }
         }
         // Landed points first, then seats filled, then the clock.
         next.sort_by_key(|(h, log)| {
             let aboard = h.seats.iter().filter(|s| **s == Seat::Aboard).count() as i32;
             (
-                i32::from(h.now) - i32::from(h.points) * 55 - aboard * 22,
+                i32::from(h.now) - i32::from(worth(h)) * 55 - aboard * 22,
                 log.len(),
             )
         });
         next.dedup_by(|a, b| {
-            (a.0.now, a.0.node, a.0.points, a.0.seats) == (b.0.now, b.0.node, b.0.points, b.0.seats)
+            (a.0.now, a.0.node, a.0.points, a.0.seats, a.0.asks)
+                == (b.0.now, b.0.node, b.0.points, b.0.seats, b.0.asks)
         });
         next.truncate(width);
         beam = next;
@@ -1053,11 +1267,33 @@ fn search(night: &Night, width: usize, exceptions: u8, swap: bool) -> (u16, Vec<
 
 /// Every open-water shift in the cartridge, each proved by the solver.
 pub fn open_water() -> Vec<Shift> {
-    (1..)
-        .map(open_shift)
-        .filter(|s| solve(&s.night, 40).0 >= 14)
-        .take(SHIFTS)
-        .collect()
+    static ALL: std::sync::OnceLock<Vec<Shift>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut all: Vec<Shift> = (1..)
+            .map(open_shift)
+            .filter(|s| solve(&s.night, 40).0 >= 17)
+            .take(SHIFTS)
+            .collect();
+        tell_stories(&mut all);
+        all
+    })
+    .clone()
+}
+
+/// Everybody's story moves on as the shifts go by.
+fn tell_stories(all: &mut [Shift]) {
+    for (name, _, story) in WHO {
+        let mut cards: Vec<&mut String> = all
+            .iter_mut()
+            .flat_map(|s| &mut s.fares)
+            .filter(|f| f.name == name)
+            .map(|f| &mut f.card)
+            .collect();
+        let count = cards.len();
+        for (i, card) in cards.iter_mut().enumerate() {
+            **card = story[i * story.len() / count].into();
+        }
+    }
 }
 
 /// The best card the solver finds for each shift, worked out side by side.

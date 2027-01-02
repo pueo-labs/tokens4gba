@@ -366,7 +366,7 @@ sky_rows:   .space 324
 pal_source: .space 1024         @ colours before fading
 pal_ready:  .space 1024         @ colours for the next blank
 panel_tiles: .space 4800
-words_buf:  .space 384
+words_buf:  .space WORDS
 save_buf:   .space 256
 sound_buf:  .space 608 + 32
 .text

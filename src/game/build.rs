@@ -6,7 +6,7 @@ use super::paint::{
 };
 use super::rules::{AT, CHANNELS, LAMP, NO_FOG, NODES, Night, RAIN, SERVES};
 use super::text::{Book, LINES, PLACES};
-use super::{art, font, layout, music, nights, scene, sprites};
+use super::{art, font, layout, music, nights, says, scene, sprites};
 use crate::rom;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -344,6 +344,24 @@ fn add_nights(p: &mut Pack, book: &mut Book) {
     p.blob("nights", table.concat());
 }
 
+/// What the mate can say, and the facts each line needs: two words of facts, then
+/// the topic and the message. All ones end the list.
+fn add_says(p: &mut Pack, book: &mut Book) {
+    for (name, bit) in says::FACTS {
+        p.def(&format!("F_{name}"), bit);
+    }
+    for (i, name) in says::TOPICS.iter().enumerate() {
+        p.def(&format!("T_{name}"), i as u32);
+    }
+    let mut table = Vec::new();
+    for l in says::SAYS {
+        let words = u32::from(book.add(l.text)) << 16;
+        table.extend([l.need, l.never, words | u32::from(says::topic(l.topic))]);
+    }
+    table.extend([u32::MAX; 3]);
+    p.words("says", table);
+}
+
 fn add_music(p: &mut Pack) {
     let mut data = Vec::new();
     let mut records = Vec::new();
@@ -525,6 +543,7 @@ fn assets() -> Result<Pack, String> {
         let id = book.add(line);
         p.def(&format!("M_{name}"), id.into());
     }
+    add_says(&mut p, &mut book);
     add_nights(&mut p, &mut book);
     p.words("text_at", book.at.iter().copied());
     p.blob("text", book.text);

@@ -132,11 +132,24 @@ pub struct Night {
     pub requests: Vec<Request>,
 }
 
+/// Stands for a person when there is nobody to speak of.
+pub const NOBODY: u8 = 255;
+
+/// Where to, for whom, and the one trouble that gives leave to turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Order {
     pub place: u8,
-    pub why: u8,
+    /// The request this voyage serves: somebody aboard, or waiting there.
+    pub serve: u8,
     pub unless: u8,
+}
+
+impl Order {
+    pub const NONE: Self = Self {
+        place: NOWHERE,
+        serve: NOBODY,
+        unless: CLEAR,
+    };
 }
 
 /// Why a plan cannot go ahead. The first four are also the exceptions.
@@ -146,18 +159,28 @@ pub const FOG: u8 = 2;
 pub const TAKEN: u8 = 3;
 pub const RESERVED: u8 = 4;
 pub const HERE: u8 = 5;
-/// The reason given is not true of anybody aboard or waiting there.
+/// The person named is neither aboard nor waiting there.
 pub const UNTRUE: u8 = 6;
 
-/// Why somebody stays aboard at a berth.
+/// Why somebody cannot land at a berth.
 pub const ONLY: u8 = 1;
 pub const KIND: u8 = 2;
 pub const KEPT: u8 = 3;
+/// It is where they came aboard.
+pub const BACK: u8 = 4;
 
 /// Minutes it costs to drop anchor at a mark and ask, when no leave was given.
 pub const ANCHOR: u16 = 10;
 /// Half past twelve: the last half hour of the watch.
 pub const LAST_CALL: u16 = 270;
+/// Minutes with nobody aboard or waiting before the next one calls early, and
+/// before Wren says something to pass the time.
+pub const LULL: u16 = 8;
+pub const MUSING: u16 = 2;
+
+/// Rules a route may ignore, to find out what is in the way.
+pub const NO_BANK: u8 = 1;
+pub const NO_BRIDGE: u8 = 2;
 
 pub const GO: u8 = 0;
 pub const DIVERT: u8 = 1;
@@ -167,11 +190,24 @@ pub const REFUSE: u8 = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub verdict: u8,
-    /// Where the ferry will go. For a refusal, a berth that would serve.
+    /// Where the ferry will go.
     pub place: u8,
+    /// The quickest other berth where the person served can land.
+    pub other: u8,
     pub cause: u8,
     pub eta: u16,
     pub wait: u16,
+}
+
+impl Plan {
+    pub const NONE: Self = Self {
+        verdict: REFUSE,
+        place: NOWHERE,
+        other: NOWHERE,
+        cause: HERE,
+        eta: NEVER,
+        wait: 0,
+    };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,7 +239,7 @@ pub enum Event {
     Docks(u8),
     /// The keeper is at the light. True if it was dark until now.
     Relit(bool),
-    /// Somebody stays aboard, and why.
+    /// Somebody cannot land here, and why. Said once for each of them.
     Stays(u8, u8),
     /// Somebody cannot board, because two are aboard already.
     Full(u8),
@@ -211,6 +247,17 @@ pub enum Event {
     Dark,
     /// The last half hour has begun.
     LastCall,
+    /// Somebody could land here, but asked for another berth.
+    Asks(u8),
+    /// The arrival she named no longer holds. True if it is sooner.
+    Slips(bool),
+    /// The berth first asked for is open again, and she makes for it.
+    Reopens(u8),
+    /// Another ship takes a berth, or leaves it.
+    Comes(u8),
+    Frees(u8),
+    /// Nobody aboard and nobody waiting.
+    Muses,
 }
 
 #[derive(Clone)]
@@ -223,9 +270,29 @@ pub struct Harbor<'a> {
     pub order: Order,
     pub dest: u8,
     pub hold: u16,
+    /// The arrival she has named for `dest`.
+    pub eta: u16,
     pub relit: bool,
     pub seats: [Seat; MAX_REQUESTS],
     pub points: u16,
+    /// Berths with another ship in them, one bit each.
+    pub ships: u8,
+    /// She lies at `node` with her lines ashore.
+    pub docked: bool,
+    /// Who has been asked whether this berth will do and has no answer yet.
+    pub asks: u16,
+    /// Berths at which each passenger has been asked.
+    pub asked: [u8; MAX_REQUESTS],
+    /// Who has been told that a berth is no good.
+    pub said: u16,
+    /// Who is to be told if there is no seat.
+    pub full: u16,
+    pub quiet: u16,
+    /// The last question put to the crew, where and when it would take hold, and
+    /// the answer.
+    pub put: Order,
+    pub from: (u8, u16),
+    pub plan: Plan,
     pub events: Vec<Event>,
 }
 
@@ -237,20 +304,27 @@ impl<'a> Harbor<'a> {
             node: QUAY,
             next: QUAY,
             left: 0,
-            order: Order {
-                place: NOWHERE,
-                why: 0,
-                unless: 0,
-            },
+            order: Order::NONE,
             dest: NOWHERE,
             hold: 0,
+            eta: 0,
             relit: false,
             seats: [Seat::Unseen; MAX_REQUESTS],
             points: 0,
+            ships: night.taken[0] & !(1 << QUAY),
+            docked: true,
+            asks: 0,
+            asked: [0; MAX_REQUESTS],
+            said: 0,
+            full: 0,
+            quiet: 0,
+            put: Order::NONE,
+            from: (QUAY, 0),
+            plan: Plan::NONE,
             events: Vec::new(),
         };
-        let called = h.call_out();
-        h.board(called);
+        h.call_out();
+        h.board();
         h
     }
 
@@ -270,117 +344,157 @@ impl<'a> Harbor<'a> {
         self.relit || self.night.flags[self.table(self.now)] & LAMP != 0
     }
 
-    /// Earliest arrival from `start` at minute `t`, and the first step.
-    pub fn route(&self, start: u8, t: u16, to: u8, ignore_fog: bool) -> (u16, u8) {
+    /// The berth book: when the ship in a berth sails.
+    pub fn sails(&self, place: u8) -> u16 {
+        (self.now + 1..TABLE as u16)
+            .find(|t| self.night.taken[*t as usize] >> place & 1 == 0)
+            .unwrap_or(TABLE as u16)
+    }
+
+    /// Will the ship in this berth still be there at minute `t`? One that has no
+    /// hour in the book stays.
+    pub fn taken(&self, place: u8, t: u16) -> bool {
+        let sails = self.sails(place);
+        self.ships >> place & 1 != 0 && (sails > t || usize::from(sails) == TABLE)
+    }
+
+    /// Earliest arrival from `start` at minute `t`, and the first step. Marks are
+    /// settled in the order she would reach them, so that every step of the way
+    /// is one she can take at the minute she gets there.
+    pub fn route(&self, start: u8, t: u16, to: u8, ignore: u8) -> (u16, u8) {
         let mut at = [NEVER; NODES];
         let mut step = [NOWHERE; NODES];
+        let mut open = [true; NODES];
         at[start as usize] = t;
         step[start as usize] = start;
         loop {
-            let mut changed = false;
+            let near = (0..NODES).filter(|n| open[*n] && at[*n] != NEVER);
+            let Some(a) = near.min_by_key(|n| at[*n]) else {
+                return (NEVER, NOWHERE);
+            };
+            if a == to as usize {
+                return (at[a], step[a]);
+            }
+            open[a] = false;
+            let level = self.level(at[a]);
             for c in &CHANNELS {
-                for (a, b) in [(c.a, c.b), (c.b, c.a)] {
-                    let leave = at[a as usize];
-                    if leave == NEVER {
-                        continue;
-                    }
-                    let level = self.level(leave);
-                    if level < c.min || level > c.max {
-                        continue;
-                    }
-                    let mut minutes = c.minutes();
-                    if !ignore_fog && c.fog_x() >= self.fog() {
-                        if !self.lamp() {
-                            continue;
-                        }
-                        minutes *= 2;
-                    }
-                    if leave + minutes < at[b as usize] {
-                        at[b as usize] = leave + minutes;
-                        step[b as usize] = if a == start { b } else { step[a as usize] };
-                        changed = true;
-                    }
+                let b = match a as u8 {
+                    a if a == c.a => c.b,
+                    a if a == c.b => c.a,
+                    _ => continue,
+                };
+                if level < c.min || level > c.max && ignore & NO_BRIDGE == 0 {
+                    continue;
                 }
-            }
-            if !changed {
-                return (at[to as usize], step[to as usize]);
+                let mut minutes = c.minutes();
+                if ignore & NO_BANK == 0 && c.fog_x() >= self.fog() {
+                    if !self.lamp() {
+                        continue;
+                    }
+                    minutes *= 2;
+                }
+                if at[a] + minutes < at[b as usize] {
+                    at[b as usize] = at[a] + minutes;
+                    step[b as usize] = if a == start as usize { b } else { step[a] };
+                }
             }
         }
     }
 
-    fn waits_at(&self, place: u8) -> bool {
-        self.night
-            .requests
-            .iter()
-            .zip(&self.seats)
-            .any(|(r, s)| *s == Seat::Waiting && r.from == place)
+    /// One passenger's request, if it is that of somebody in this state.
+    pub fn fare(&self, who: u8, state: Seat) -> Option<&'a Request> {
+        let night: &'a Night = self.night;
+        let r = night.requests.get(who as usize)?;
+        (self.seats[who as usize] == state).then_some(r)
     }
 
-    /// Is the reason true of somebody aboard, or of somebody waiting there?
-    /// With nobody to speak for, any reason will do, but not for East Pier.
-    pub fn honest(&self, place: u8, why: u8) -> bool {
-        let mut nobody = true;
-        for (r, s) in self.night.requests.iter().zip(&self.seats) {
-            if *s == Seat::Aboard || *s == Seat::Waiting && r.from == place {
-                if r.need == why {
-                    return true;
-                }
-                nobody = false;
-            }
+    /// Everybody in one state, in order.
+    pub fn all(&self, state: Seat) -> impl Iterator<Item = (u8, &'a Request)> + '_ {
+        (0..MAX_REQUESTS as u8).filter_map(move |i| Some((i, self.fare(i, state)?)))
+    }
+
+    /// May she make for East Pier while the quay is dry? With a patient or a
+    /// doctor aboard, or to fetch somebody who waits there.
+    pub fn medic(&self) -> bool {
+        self.all(Seat::Aboard).any(|(_, r)| r.need == DOCTOR)
+            || self.all(Seat::Waiting).any(|(_, r)| r.from == EAST)
+    }
+
+    /// Can a voyage to this berth serve this person? Somebody aboard, or waiting
+    /// there. Nobody is the answer only when there is nobody.
+    pub fn serves(&self, place: u8, who: u8) -> bool {
+        let fetch = |r: &Request| r.from == place;
+        if who == NOBODY {
+            return self.all(Seat::Aboard).next().is_none()
+                && !self.all(Seat::Waiting).any(|(_, r)| fetch(r));
         }
-        nobody && place != EAST
+        self.fare(who, Seat::Aboard).is_some() || self.fare(who, Seat::Waiting).is_some_and(fetch)
     }
 
-    /// The reason the order slip opens on: of somebody aboard for that berth, of
-    /// somebody aboard who could land there, of somebody waiting there, of
-    /// anybody aboard. Going home is the plain one when there is nobody.
-    pub fn reason_for(&self, place: u8) -> u8 {
-        let fares = || self.night.requests.iter().zip(&self.seats);
-        let aboard = || fares().filter(|(_, s)| **s == Seat::Aboard).map(|f| f.0);
-        let waits = fares().filter(|(r, s)| **s == Seat::Waiting && r.from == place);
+    /// Whom the order slip opens on: somebody aboard for that berth, somebody
+    /// aboard who could land there, somebody waiting there, anybody aboard.
+    pub fn serve_for(&self, place: u8) -> u8 {
+        let aboard = || self.all(Seat::Aboard);
         aboard()
-            .find(|r| r.to == place)
-            .or_else(|| aboard().find(|r| self.lands(r, place).is_ok()))
-            .or_else(|| waits.map(|f| f.0).next())
+            .find(|(_, r)| r.to == place)
+            .or_else(|| aboard().find(|(_, r)| self.lands(r, place, self.now).is_ok()))
+            .or_else(|| self.all(Seat::Waiting).find(|(_, r)| r.from == place))
             .or_else(|| aboard().next())
-            .map_or(HOME, |r| r.need)
+            .map_or(NOBODY, |f| f.0)
+    }
+
+    /// The next person the order slip offers, round in a ring.
+    pub fn next_serve(&self, place: u8, who: u8, back: bool) -> u8 {
+        let n = MAX_REQUESTS as u8;
+        let step = if back { n - 1 } else { 1 };
+        (1..=n)
+            .map(|i| ((u16::from(who) + u16::from(i) * u16::from(step)) % u16::from(n)) as u8)
+            .find(|i| who != NOBODY && self.serves(place, *i))
+            .unwrap_or(who)
     }
 
     /// The one landing rule, for direct orders and for turns alike. A berth will
     /// do if it is the one on the card, or if the card allows another and this
-    /// one serves the same reason. East Pier is the medic's until the quay floods.
-    pub fn lands(&self, r: &Request, place: u8) -> Result<(), u8> {
-        let serves = SERVES[place as usize] >> r.need & 1 != 0;
-        if r.to != place && (r.strict || !serves) {
-            return Err(if r.strict { ONLY } else { KIND });
+    /// one serves the same need and is not where they came aboard. East Pier is
+    /// the medic's until the quay floods.
+    pub fn lands(&self, r: &Request, place: u8, t: u16) -> Result<(), u8> {
+        if r.to != place {
+            if r.strict {
+                return Err(ONLY);
+            }
+            if SERVES[place as usize] >> r.need & 1 == 0 {
+                return Err(KIND);
+            }
+            if r.from == place {
+                return Err(BACK);
+            }
         }
-        if place == EAST && r.need != DOCTOR && self.level(self.now) < SPRING {
+        if place == EAST && r.need != DOCTOR && self.level(t) < SPRING {
             return Err(KEPT);
         }
         Ok(())
     }
 
     /// The harbor's own rules. Nothing moves unless this says `CLEAR`.
-    pub fn check(&self, start: u8, t: u16, to: u8, why: u8) -> Check {
+    pub fn check(&self, start: u8, t: u16, to: u8) -> Check {
         let no = |cause| Check {
             cause,
             eta: NEVER,
             step: NOWHERE,
         };
-        let medic = why == DOCTOR || self.waits_at(EAST);
-        if to == EAST && !medic && self.level(self.now) < SPRING {
-            return no(RESERVED);
-        }
-        if self.night.taken[self.table(self.now)] >> to & 1 != 0 {
-            return no(TAKEN);
-        }
-        let (eta, step) = self.route(start, t, to, false);
+        let (eta, step) = self.route(start, t, to, 0);
         if eta == NEVER {
-            let (dry, _) = self.route(start, t, to, true);
+            let (dry, _) = self.route(start, t, to, NO_BANK);
             return no(if dry == NEVER { TIDE } else { FOG });
         }
         if FLOODS >> to & 1 != 0 && self.level(eta) >= SPRING {
             return no(TIDE);
+        }
+        if self.taken(to, eta) {
+            return no(TAKEN);
+        }
+        if to == EAST && self.level(eta) < SPRING && !self.medic() {
+            return no(RESERVED);
         }
         Check {
             cause: CLEAR,
@@ -389,21 +503,27 @@ impl<'a> Harbor<'a> {
         }
     }
 
-    /// Could somebody with this reason land at this berth instead?
-    pub fn swaps(&self, place: u8, why: u8) -> bool {
-        SERVES[place as usize] >> why & 1 != 0
-            && (place != EAST || why == DOCTOR || self.level(self.now) >= SPRING)
-    }
-
-    /// The quickest other berth that serves the same reason.
-    fn another(&self, start: u8, t: u16, order: Order) -> (u8, u16) {
+    /// The quickest berth other than the one ordered where the person served can
+    /// land before the watch is over. Where she lies already is no turn, and to
+    /// turn from fog into fog is no help.
+    fn another(&self, start: u8, t: u16, order: Order, cause: u8) -> (u8, u16) {
         let mut best = (NOWHERE, NEVER);
+        let Some(r) = self.fare(order.serve, Seat::Aboard) else {
+            return best;
+        };
         for p in 0..PLACES as u8 {
-            if p == order.place || p == start || !self.swaps(p, order.why) {
+            if p == order.place
+                || p == self.node && self.docked
+                || cause == FOG && AT[p as usize].0 >= self.fog()
+            {
                 continue;
             }
-            let c = self.check(start, t, p, order.why);
-            if c.cause == CLEAR && c.eta < best.1 {
+            let c = self.check(start, t, p);
+            if c.cause == CLEAR
+                && c.eta < best.1
+                && c.eta < MINUTES
+                && self.lands(r, p, c.eta).is_ok()
+            {
                 best = (p, c.eta);
             }
         }
@@ -412,49 +532,56 @@ impl<'a> Harbor<'a> {
 
     /// The crew agent's policy: authored rules, no learned model.
     pub fn propose(&self, start: u8, t: u16, order: Order) -> Plan {
-        let here = order.place == start;
-        if here || !self.honest(order.place, order.why) {
-            return Plan {
-                verdict: REFUSE,
-                place: NOWHERE,
-                cause: if here { HERE } else { UNTRUE },
-                eta: NEVER,
-                wait: 0,
-            };
-        }
-        let c = self.check(start, t, order.place, order.why);
-        let in_fog = AT[order.place as usize].0 >= self.fog();
-        let go = Plan {
-            verdict: GO,
-            place: order.place,
-            cause: CLEAR,
-            eta: c.eta,
-            wait: 0,
+        let no = |cause| Plan {
+            cause,
+            ..Plan::NONE
         };
-        if c.cause == CLEAR && !(order.unless == FOG && in_fog) {
-            return go;
+        if !self.serves(order.place, order.serve) {
+            return no(UNTRUE);
         }
-        let cause = if c.cause == CLEAR { FOG } else { c.cause };
-        let (other, eta) = self.another(start, t, order);
-        if order.unless == cause && other != NOWHERE {
+        let here = self.docked && order.place == self.node;
+        let lands = |r| self.lands(r, order.place, t).is_ok();
+        if here && !self.fare(order.serve, Seat::Aboard).is_some_and(lands) {
+            return no(HERE);
+        }
+        let c = self.check(start, t, order.place);
+        let in_fog = AT[order.place as usize].0 >= self.fog();
+        let cause = match c.cause {
+            CLEAR if order.unless == FOG && in_fog => FOG,
+            cause => cause,
+        };
+        // What she would be watching for, if nothing is wrong yet.
+        let fear = if cause == CLEAR { order.unless } else { cause };
+        let (other, eta) = self.another(start, t, order, fear);
+        if cause != CLEAR && order.unless == cause && other != NOWHERE {
             return Plan {
                 verdict: DIVERT,
                 place: other,
+                other,
                 cause,
                 eta,
                 wait: 0,
             };
         }
         if c.cause == CLEAR {
-            return go;
+            return Plan {
+                verdict: GO,
+                place: order.place,
+                other,
+                cause: CLEAR,
+                eta: c.eta,
+                wait: 0,
+            };
         }
-        if cause == TIDE {
+        // The tide table and the berth book are known, so look ahead.
+        if cause == TIDE || cause == TAKEN {
             for wait in (10..=90).step_by(10) {
-                let c = self.check(start, t + wait, order.place, order.why);
-                if c.cause == CLEAR {
+                let c = self.check(start, t + wait, order.place);
+                if c.cause == CLEAR && c.eta < MINUTES {
                     return Plan {
                         verdict: HOLD,
                         place: order.place,
+                        other,
                         cause,
                         eta: c.eta,
                         wait,
@@ -462,25 +589,7 @@ impl<'a> Harbor<'a> {
                 }
             }
         }
-        Plan {
-            verdict: REFUSE,
-            place: other,
-            cause,
-            eta: NEVER,
-            wait: 0,
-        }
-    }
-
-    /// What the tide is doing to a berth: 0 too little water, 1 the berth is
-    /// drowned, 2 no room under the bridge.
-    pub fn tide_why(&self, start: u8, t: u16, place: u8) -> u32 {
-        if self.route(start, t, place, true).0 != NEVER {
-            1
-        } else if place == INFIRMARY || start == INFIRMARY && self.level(t) >= SPRING {
-            2
-        } else {
-            0
-        }
+        Plan { other, ..no(cause) }
     }
 
     /// Where and when a new order would take hold.
@@ -492,80 +601,174 @@ impl<'a> Harbor<'a> {
         }
     }
 
+    /// Put an order to the crew. Nothing moves.
+    pub fn ask(&mut self, order: Order) -> Plan {
+        self.put = order;
+        self.from = self.start();
+        self.plan = self.propose(self.from.0, self.from.1, order);
+        self.plan
+    }
+
     /// Give an order and accept the plan. Returns the plan.
     pub fn send(&mut self, order: Order) -> Plan {
-        let (start, t) = self.start();
-        let plan = self.propose(start, t, order);
+        let plan = self.ask(order);
         if plan.verdict != REFUSE {
             self.order = order;
             self.dest = plan.place;
+            self.eta = plan.eta;
             self.hold = if plan.verdict == HOLD {
-                t + plan.wait
+                self.from.1 + plan.wait
             } else {
                 0
             };
             if self.left == 0 {
                 self.decide();
+                self.lie(false);
             }
         }
         plan
     }
 
-    /// Returns a bit for everybody who has just begun to wait.
-    fn call_out(&mut self) -> u16 {
-        let mut called = 0;
-        for (i, r) in self.night.requests.iter().enumerate() {
-            if self.seats[i] == Seat::Unseen && r.appears <= self.now {
-                self.seats[i] = Seat::Waiting;
-                self.events.push(Event::Calls(i as u8));
-                called |= 1 << i;
-            }
-        }
-        called
+    /// Call the voyage off. She lies at the next mark or berth, and whoever
+    /// belongs there lands.
+    pub fn cancel(&mut self) {
+        self.dest = NOWHERE;
+        self.order = Order::NONE;
     }
 
-    /// Fill the seats. Those in `ask` are told if there is no room for them.
-    fn board(&mut self, ask: u16) {
+    /// Those whose time has come begin to wait. When nobody is aboard or
+    /// waiting, the next one comes early: no watch has an empty hour in it.
+    fn call_out(&mut self) {
+        for i in 0..self.night.requests.len() {
+            if self.seats[i] == Seat::Unseen && self.night.requests[i].appears <= self.now {
+                self.calls(i);
+            }
+        }
+        if self
+            .seats
+            .iter()
+            .any(|s| matches!(s, Seat::Waiting | Seat::Aboard))
+        {
+            self.quiet = 0;
+            return;
+        }
+        let next = (0..self.night.requests.len())
+            .filter(|i| self.seats[*i] == Seat::Unseen)
+            .min_by_key(|i| self.night.requests[*i].appears);
+        if let Some(i) = next {
+            self.quiet += 1;
+            if self.quiet == MUSING {
+                self.events.push(Event::Muses);
+            }
+            if self.quiet == LULL {
+                self.quiet = 0;
+                self.calls(i);
+            }
+        }
+    }
+
+    fn calls(&mut self, i: usize) {
+        self.seats[i] = Seat::Waiting;
+        self.full |= 1 << i;
+        self.events.push(Event::Calls(i as u8));
+    }
+
+    /// Fill the seats. Those in `full` are told if there is no room for them.
+    fn board(&mut self) {
         for (i, r) in self.night.requests.iter().enumerate() {
             if self.seats[i] != Seat::Waiting || r.from != self.node {
                 continue;
             }
-            let aboard = self.seats.iter().filter(|s| **s == Seat::Aboard).count();
-            if aboard < SEATS {
+            if self.all(Seat::Aboard).count() < SEATS {
                 self.seats[i] = Seat::Aboard;
                 self.events.push(Event::Boards(i as u8));
-            } else if ask >> i & 1 != 0 {
+            } else if self.full >> i & 1 != 0 {
                 self.events.push(Event::Full(i as u8));
             }
         }
+        self.full = 0;
     }
 
-    fn dock(&mut self) {
-        self.events.push(Event::Docks(self.node));
-        for (i, r) in self.night.requests.iter().enumerate() {
-            if self.seats[i] != Seat::Aboard {
-                continue;
+    /// Put somebody ashore. Leave given beforehand is as good as the berth on
+    /// the card.
+    fn land(&mut self, i: u8, told: bool) {
+        let r = &self.night.requests[i as usize];
+        let points = match (self.now <= r.due, r.to == self.node || told) {
+            (false, _) => 1,
+            (true, false) => 2,
+            (true, true) => 3,
+        };
+        self.seats[i as usize] = Seat::Done;
+        self.points += points;
+        self.events.push(Event::Lands(i, points as u8));
+        if r.keeper {
+            self.events.push(Event::Relit(!self.lamp()));
+            self.relit = true;
+        }
+    }
+
+    /// She cannot come alongside a berth that is taken or under water.
+    fn stands_off(&self, p: u8) -> bool {
+        self.ships >> p & 1 != 0 || FLOODS >> p & 1 != 0 && self.level(self.now) >= SPRING
+    }
+
+    /// The berth she turned for is open, and they can still land there.
+    fn keeps_on(&self) -> bool {
+        let c = self.check(self.node, self.now, self.dest);
+        let served = self.fare(self.order.serve, Seat::Aboard);
+        c.cause == CLEAR && served.is_none_or(|r| self.lands(r, self.dest, c.eta).is_ok())
+    }
+
+    /// A minute at a berth, with an order that ends here or without. Whoever
+    /// belongs here lands. Whoever could land here is asked, once.
+    fn lie(&mut self, bound: bool) {
+        let p = self.node;
+        if self.left > 0 || p as usize >= PLACES {
+            return;
+        }
+        let docking = !self.docked;
+        if docking {
+            if self.stands_off(p) {
+                return;
             }
-            if let Err(why) = self.lands(r, self.node) {
-                self.events.push(Event::Stays(i as u8, why));
+            self.docked = true;
+            self.full = !0;
+            self.events.push(Event::Docks(p));
+        }
+        for i in 0..MAX_REQUESTS as u8 {
+            let Some(r) = self.fare(i, Seat::Aboard) else {
                 continue;
-            }
-            // Leave given beforehand is as good as the berth on the card.
-            let told = self.dest != self.order.place && self.order.place == r.to;
-            let points = match (self.now <= r.due, r.to == self.node || told) {
-                (false, _) => 1,
-                (true, false) => 2,
-                (true, true) => 3,
             };
-            self.seats[i] = Seat::Done;
-            self.points += points;
-            self.events.push(Event::Lands(i as u8, points as u8));
-            if r.keeper {
-                self.events.push(Event::Relit(!self.lamp()));
-                self.relit = true;
+            if let Err(why) = self.lands(r, p, self.now) {
+                if docking && self.said >> i & 1 == 0 {
+                    self.said |= 1 << i;
+                    self.events.push(Event::Stays(i, why));
+                }
+                continue;
+            }
+            let told = bound && self.dest != self.order.place && self.order.place == r.to;
+            if r.to == p || told || bound && self.order.serve == i {
+                self.land(i, told);
+            } else if self.asked[i as usize] >> p & 1 == 0 {
+                self.asked[i as usize] |= 1 << p;
+                self.asks |= 1 << i;
+                self.events.push(Event::Asks(i));
             }
         }
-        self.dest = NOWHERE;
+        if !bound && self.asks == 0 {
+            self.board();
+        }
+    }
+
+    /// Will this berth do for somebody who asked for another?
+    pub fn answer(&mut self, i: u8, yes: bool) {
+        self.asks &= !(1 << i);
+        if yes {
+            self.land(i, false);
+        }
+        if self.asks == 0 {
+            self.board();
+        }
     }
 
     /// Observe at a node, then act: dock, sail on, divert, hold or stop.
@@ -573,50 +776,93 @@ impl<'a> Harbor<'a> {
         if self.dest == NOWHERE || self.now < self.hold {
             return;
         }
-        if self.node == self.dest {
-            self.dock();
-            return;
-        }
-        let same = self.dest == self.order.place;
-        let c = self.check(self.node, self.now, self.dest, self.order.why);
-        if same || c.cause != CLEAR {
-            let plan = self.propose(self.node, self.now, self.order);
-            match plan.verdict {
-                REFUSE => {
-                    self.dest = NOWHERE;
-                    self.events.push(Event::Stops(plan.cause));
-                    if self.node as usize >= PLACES {
-                        self.next = self.node;
-                        self.left = ANCHOR;
-                    }
+        if self.node != self.dest {
+            // Whom she sailed for got off on the way.
+            let served = self.seats.get(self.order.serve as usize);
+            if served == Some(&Seat::Done) {
+                return self.cancel();
+            }
+            let same = self.dest == self.order.place;
+            if same || !self.keeps_on() {
+                let plan = self.ask(self.order);
+                // Before she waits or gives up at a berth she comes alongside,
+                // lands who belongs there, and looks again with who is left.
+                let wait = matches!(plan.verdict, HOLD | REFUSE);
+                let p = self.node;
+                if wait && !self.docked && (p as usize) < PLACES && !self.stands_off(p) {
                     return;
                 }
-                HOLD => {
-                    self.hold = self.now + plan.wait;
-                    self.dest = plan.place;
-                    self.events.push(Event::Holds(self.hold));
-                    return;
-                }
-                _ => {
-                    if plan.place != self.dest {
-                        self.events.push(Event::Diverts(plan.place, plan.cause));
+                match plan.verdict {
+                    REFUSE => {
+                        self.cancel();
+                        self.events.push(Event::Stops(plan.cause));
+                        if self.node as usize >= PLACES {
+                            self.next = self.node;
+                            self.left = ANCHOR;
+                        }
+                        return;
                     }
-                    self.dest = plan.place;
+                    HOLD => {
+                        self.hold = self.now + plan.wait;
+                        self.dest = plan.place;
+                        self.eta = plan.eta;
+                        self.events.push(Event::Holds(self.hold));
+                        return;
+                    }
+                    _ if plan.place != self.dest => {
+                        self.eta = plan.eta;
+                        self.dest = plan.place;
+                        self.events.push(if plan.verdict == GO {
+                            Event::Reopens(plan.place)
+                        } else {
+                            Event::Diverts(plan.place, plan.cause)
+                        });
+                    }
+                    _ => {}
                 }
             }
+            if self.node != self.dest {
+                let c = self.check(self.node, self.now, self.dest);
+                if c.eta != self.eta {
+                    self.events.push(Event::Slips(c.eta < self.eta));
+                }
+                self.eta = c.eta;
+                self.next = c.step;
+                let (a, b) = (self.node, self.next);
+                let channel = CHANNELS
+                    .iter()
+                    .find(|e| (e.a, e.b) == (a, b) || (e.b, e.a) == (a, b))
+                    .expect("a step follows a channel");
+                let slow = channel.fog_x() >= self.fog();
+                self.left = channel.minutes() * if slow { 2 } else { 1 };
+                self.docked = false;
+                return;
+            }
         }
-        let c = self.check(self.node, self.now, self.dest, self.order.why);
-        self.next = c.step;
-        let channel = CHANNELS
-            .iter()
-            .find(|e| (e.a, e.b) == (self.node, self.next) || (e.b, e.a) == (self.node, self.next))
-            .expect("a step follows a channel");
-        let slow = channel.fog_x() >= self.fog();
-        self.left = channel.minutes() * if slow { 2 } else { 1 };
+        self.lie(true);
+        self.dest = NOWHERE;
+    }
+
+    /// Ships come and go by the berth book. One that finds the ferry in its
+    /// berth, or on the last stretch to it, stands off until she has gone.
+    fn traffic(&mut self) {
+        let ours = if self.left > 0 { self.next } else { self.node };
+        let due = self.night.taken[self.table(self.now)];
+        for p in 0..PLACES as u8 {
+            let (was, is) = (self.ships >> p & 1 != 0, due >> p & 1 != 0);
+            if was && !is {
+                self.ships &= !(1 << p);
+                self.events.push(Event::Frees(p));
+            } else if is && !was && p != ours {
+                self.ships |= 1 << p;
+                self.events.push(Event::Comes(p));
+            }
+        }
     }
 
     /// Let one minute pass. Returns false when the night is over.
     pub fn tick(&mut self) -> bool {
+        self.asks = 0;
         let lit = self.lamp();
         self.now += 1;
         if lit && !self.lamp() {
@@ -625,7 +871,8 @@ impl<'a> Harbor<'a> {
         if self.now == LAST_CALL {
             self.events.push(Event::LastCall);
         }
-        let mut ask = self.call_out();
+        self.traffic();
+        self.call_out();
         if self.left > 0 {
             self.left -= 1;
             if self.left > 0 {
@@ -633,14 +880,8 @@ impl<'a> Harbor<'a> {
             }
             self.node = self.next;
         }
-        let bound = self.dest != NOWHERE && self.dest == self.node;
         self.decide();
-        if bound && self.dest == NOWHERE {
-            ask = !0;
-        }
-        if self.left == 0 && (self.node as usize) < PLACES {
-            self.board(ask);
-        }
+        self.lie(false);
         !self.over()
     }
 

@@ -31,17 +31,25 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("left", 1),
     ("leg", 1),
     ("o_place", 1),
-    ("o_why", 1),
+    ("o_serve", 1),
     ("o_unless", 1),
     ("dest", 1),
     ("hold", 1),
+    ("eta", 1),
     ("relit", 1),
     ("points", 1),
     ("landed", 1),
     ("over", 1),
     ("lit", 1),
-    ("ask", 1),
+    ("ships", 1),
+    ("docked", 1),
+    ("docking", 1),
+    ("asks", 1),
+    ("said", 1),
+    ("full", 1),
+    ("quiet", 1),
     ("seats", 10),
+    ("asked", 10),
     ("ev_in", 1),
     ("ev_out", 1),
     ("ev", 32),
@@ -49,13 +57,15 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("a_start", 1),
     ("a_time", 1),
     ("a_place", 1),
-    ("a_why", 1),
+    ("a_serve", 1),
     ("a_unless", 1),
     ("p_verdict", 1),
     ("p_place", 1),
+    ("p_other", 1),
     ("p_cause", 1),
     ("p_eta", 1),
     ("p_wait", 1),
+    ("slow", 1),
     ("path_n", 1),
     ("path", 12),
     ("log_n", 1),
@@ -81,6 +91,15 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("flash", 1),
     ("strike", 1),
     // Text.
+    // What she knows when she speaks, one bit for each fact.
+    ("facts", 1),
+    // A yes or no she waits for: what it is about, and about whom.
+    ("ask_kind", 1),
+    ("ask_who", 1),
+    // A box put aside while a menu is up.
+    ("box_mode", 1),
+    ("box_face", 1),
+    ("box_row", 1),
     ("t_ptr", 1),
     ("t_x", 1),
     ("t_y", 1),
@@ -90,7 +109,7 @@ pub const FIELDS: &[(&str, usize)] = &[
     ("t_done", 1),
     ("t_dirty", 1),
     ("face", 1),
-    ("arg", 4),
+    ("arg", 8),
     // What the save keeps.
     ("sv_turn", 1),
     ("sv_night", 1),
@@ -131,8 +150,8 @@ pub fn size() -> usize {
 }
 
 pub const SCENES: [&str; 5] = ["TITLE", "BRIEF", "PLAY", "RESULT", "ENDING"];
-pub const MODES: [&str; 9] = [
-    "ROAM", "SLIP", "THINK", "PLAN", "TOLD", "LOG", "PAUSE", "DONE", "LIST",
+pub const MODES: [&str; 10] = [
+    "ROAM", "SLIP", "THINK", "PLAN", "TOLD", "LOG", "PAUSE", "DONE", "LIST", "ASK",
 ];
 
 /// Number of a scene or mode by name.

@@ -26,6 +26,7 @@ fn draw_harbor
     bne 1f
     cmp r1, #0
     cmpne r2, #MD_SLIP
+    cmpne r2, #MD_ASK
     cmpne r2, #MD_TOLD
     ldrne r0, [r11, #g_ship_y]
 1:  subs r0, r0, #66
@@ -54,6 +55,7 @@ fn draw_harbor
     cmpne r1, #MD_TOLD
     movne r0, #0
     cmp r1, #MD_SLIP
+    cmpne r1, #MD_ASK
     cmpne r1, #MD_PAUSE
     cmpne r1, #MD_LIST
     moveq r0, #2
@@ -467,11 +469,11 @@ draw_marks:
 .ltorg
 
 @ Work out the marks along the way to the proposed berth, once.
-@ Leaves g_think at 1 if any of it is in fog.
+@ Leaves g_slow at 1 if any of it is in fog.
 fn draw_path
     push {r4-r9, lr}
     mov r0, #0
-    gst r0, think
+    gst r0, slow
     gst r0, path_n
     gld r0, p_verdict
     cmp r0, #REFUSE
@@ -508,7 +510,7 @@ fn draw_path
     cmp r3, r0
     blo 2f
     mov r1, r1, lsl #1
-    gset think, 1
+    gset slow, 1
 2:  add r5, r5, r1
     mov r4, r9
     str r4, [r7], #4
@@ -860,9 +862,7 @@ point:
 @ Other ships, buoys, lamplight on the water, gulls and rain.
 draw_scenery:
     push {r4-r8, lr}
-    mov r1, #TABLE * 2
-    bl night_now
-    mov r5, r0
+    gld r5, ships
     ldr r6, =d_at
 1:  tst r5, #1
     beq 2f

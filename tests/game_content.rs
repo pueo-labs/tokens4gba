@@ -8,6 +8,7 @@ use ferry::game::font;
 use ferry::game::nights::{EBBING, MAKING, Shift, campaign, open_water, rule, streams};
 use ferry::game::rules::*;
 use ferry::game::save::{COPY, Save};
+use ferry::game::says::{self, SAYS};
 use ferry::game::text::{LINES, PLACES as NAMES, width, wrap};
 use ferry::rom::{HeaderState, LogoState, inspect_rom};
 use support::cart;
@@ -23,6 +24,20 @@ fn line(name: &str) -> &'static str {
 
 /// The widest thing each blank can hold, except the message blanks.
 fn fill(s: &str, messages: [&str; 4]) -> String {
+    // Codes 3 and 6 are names too, 7 to 9 are times.
+    let s = s.replace(['\x03', '\x06'], "\x1c");
+    let s = s.replace(['\x07', '\x08', '\x09'], "\x14");
+    let (dry, over) = (s.contains("water for"), s.contains("under water"));
+    let first = match () {
+        () if dry => "The Marsh",
+        () if over => "Town Quay",
+        () => "The Infirmary",
+    };
+    let second = if s.contains('\x10') && first == "The Infirmary" {
+        "Town Quay"
+    } else {
+        "The Infirmary"
+    };
     let place = |s: &str| {
         let mut c = s.chars();
         c.next()
@@ -36,7 +51,9 @@ fn fill(s: &str, messages: [&str; 4]) -> String {
         .expect("places");
     s.chars().fold(String::new(), |mut out, c| {
         match c as u32 {
-            0x10..0x14 => out.push_str(&widest),
+            0x10 => out.push_str(first),
+            0x11 => out.push_str(second),
+            0x12 | 0x13 => out.push_str(&widest),
             0x14..0x18 => out.push_str("00:00"),
             0x18..0x1c => out.push_str("88"),
             i @ 0x1c..0x20 => out.push_str(messages[i as usize - 0x1c]),
@@ -82,25 +99,59 @@ fn every_line_fits_the_panel_at_its_widest() {
     let widest = |v: &[&'static str]| *v.iter().max_by_key(|s| width(s)).expect("lines");
     // Said by the mate, beside her picture, and waiting for the A key.
     for n in [
-        "GO", "GO_SLOW", "GO_WARY", "DIVERT1", "DIVERT2", "DIVERT3", "WAIT", "WAIT1", "WAIT2",
-        "NO1", "NO2", "NO3", "NO4", "NO5", "NO6", "NO7", "HOLDS1", "HOLDS2", "LANDS4", "RELIT1",
-        "STAYS3", "FULL", "DARK", "LAST", "TOO_LATE", "TRY1", "TRY2", "TRY3", "TURN1", "TURN2",
-        "TURN3", "STOP1", "STOP2", "STOP3", "STOP4", "HOLDS", "HALTS", "DOCKS", "CALLS", "BOARDS",
-        "LANDS1", "LANDS2", "LANDS3", "RELIT", "TURNED", "THINK", "THINK1", "THINK2", "END1",
-        "HOME", "HOME1", "HOME2", "END3", "GOLD", "FAIR", "THIN",
+        "TOO_LATE", "TURNED", "THINK", "THINK1", "THINK2", "END1", "HOME", "HOME1", "HOME2",
+        "END3", "GOLD", "FAIR", "THIN",
     ] {
-        check(fill(line(n), [name, widest(&why), "", ""]), WITH_FACE, true);
+        check(fill(line(n), [name, "", "", ""]), WITH_FACE, true);
+    }
+    // Her answers and her news, in every way the lines can follow each other.
+    let speeches: [&[&str]; 10] = [
+        &["CAUSE", "PLAN", "NOTE"],
+        &["CAUSE", "HOLDS", "WARN"],
+        &["CAUSE", "STOP"],
+        &["SLIPS", "WARN"],
+        &["REOPEN", "WARN"],
+        &["BOARDS", "WARN"],
+        &["CALLS"],
+        &["LANDS"],
+        &["FULL"],
+        &["RELIT"],
+    ];
+    let single = ["DARK", "LAST", "DOCKS", "COMES", "FREES", "MUSE", "HALT"];
+    let single = single.iter().map(std::slice::from_ref);
+    let mut ways = 0;
+    for topics in speeches.into_iter().chain(single) {
+        for s in follow(topics) {
+            ways += 1;
+            check(fill(&s, [name, "", "", ""]), WITH_FACE, true);
+        }
+    }
+    println!("{ways} ways to speak");
+    for s in follow(&["BERTH"]) {
+        check(fill(&s, [""; 4]), PLAIN, false);
     }
     for (i, r) in all
         .iter()
         .flat_map(|s| s.fares.iter())
         .map(|f| (&f.name, &f.request))
     {
-        for why in &why {
-            check(fill(line("STAYS2"), [i, "", why, ""]), WITH_FACE, true);
+        let own = |s: &str| s.replace('\x11', NAMES[r.to as usize]);
+        for s in follow(&["STAYS"]) {
+            for why in &why {
+                check(fill(&own(&s), [i, "", why, ""]), WITH_FACE, true);
+            }
         }
-        let only = line("STAYS1").replace('\x11', NAMES[r.to as usize]);
-        check(fill(&only, [i, "", "", ""]), WITH_FACE, true);
+        for s in follow(&["ASKS"]) {
+            check(fill(&own(&s), [i, "", "", ""]), PLAIN, false);
+        }
+        for who in ["SERVE", "SERVE1", "SERVE2"] {
+            let who = fill(line(who), ["", "", "", i]);
+            check(
+                fill(line("SLIP"), ["", &who, widest(&unless), ""]),
+                PLAIN,
+                false,
+            );
+        }
     }
     for n in [
         "CREDIT",
@@ -115,11 +166,7 @@ fn every_line_fits_the_panel_at_its_widest() {
     ] {
         check(fill(line(n), [""; 4]), PLAIN, false);
     }
-    check(
-        fill(line("SLIP"), ["", widest(&why), widest(&unless), ""]),
-        PLAIN,
-        false,
-    );
+    check(line("BELAY").into(), PLAIN, false);
     let open = fill(line("OPEN_MENU"), [""; 4]);
     for s in &all {
         check(fill(line("NIGHT"), [&s.title, "", "", ""]), PLAIN, false);
@@ -157,6 +204,7 @@ fn every_line_fits_the_panel_at_its_widest() {
             for (n, from, to) in [
                 ("LIST_AT", f.request.from, f.request.to),
                 ("LIST_ON", 1, f.request.to),
+                ("LIST_ONLY", 1, f.request.to),
             ] {
                 let short = |p: u8| {
                     [
@@ -176,13 +224,54 @@ fn every_line_fits_the_panel_at_its_widest() {
         check(fill(line("NOTE"), ["", line(n), "", ""]), PLAIN, false);
     }
     // The log shows three entries at once, so each has to stay on one line.
-    for (n, l) in LINES.iter().filter(|(n, _)| n.starts_with("LOG_")) {
+    let tools = SAYS.iter().filter(|l| l.topic.starts_with("LOG"));
+    let notes = LINES.iter().filter(|(n, _)| n.starts_with("LOG_"));
+    for (n, l) in notes.copied().chain(tools.map(|l| (l.name, l.text))) {
         let s = fill(l, ["", name, "", ""]);
         if wrap(&s, PLAIN).len() != 1 {
             check(format!("{n} {s}\n\n\n\n"), PLAIN, false);
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Every way one line of each topic can follow another, where the facts they need
+/// do not rule each other out. A topic may have nothing to say.
+fn follow(topics: &[&str]) -> Vec<String> {
+    let apart = [
+        says::F_GO | says::F_TURN | says::F_WAIT | says::F_NO,
+        says::F_TIDE | says::F_FOG | says::F_TAKEN | says::F_EAST,
+        says::F_TIDE | says::F_FOG | says::F_TAKEN | says::F_EAST | says::F_HERE,
+        // Without trouble she simply goes, and only then past one.
+        says::F_GO | says::F_TIDE | says::F_TAKEN | says::F_EAST | says::F_FOG,
+        says::F_OVER | says::F_TURN | says::F_WAIT,
+        says::F_ABOARD | says::F_FETCH,
+        // She turns only for somebody aboard.
+        says::F_TURN | says::F_FULL,
+        says::F_EAST | says::F_WAIT,
+        says::F_FOG | says::F_WAIT,
+        says::F_EAST | says::F_TURN,
+    ];
+    let mut out: Vec<(String, u32, u32)> = vec![(String::new(), 0, 0)];
+    for t in topics {
+        let mut next = Vec::new();
+        for (words, need, never) in out {
+            let may_skip = topics.len() > 1 && matches!(*t, "CAUSE" | "NOTE" | "WARN");
+            if may_skip {
+                next.push((words.clone(), need, never));
+            }
+            for l in SAYS.iter().filter(|l| l.topic == *t) {
+                let (need, never) = (need | l.need, never | l.never);
+                let fits = need & never == 0 && apart.iter().all(|a| (need & a).count_ones() < 2);
+                if fits {
+                    let gap = if words.is_empty() { "" } else { " " };
+                    next.push((format!("{words}{gap}{}", l.text), need, never));
+                }
+            }
+        }
+        out = next;
+    }
+    out.into_iter().map(|o| o.0).collect()
 }
 
 #[test]
@@ -195,6 +284,7 @@ fn a_line_that_is_too_long_is_caught() {
 fn words_use_only_glyphs_we_have_and_plain_marks() {
     let all = shifts();
     let mut texts: Vec<&str> = LINES.iter().map(|l| l.1).collect();
+    texts.extend(SAYS.iter().map(|l| l.text));
     for s in &all {
         texts.extend(
             s.fares
@@ -236,8 +326,8 @@ fn promised(words: &str, flood: bool) -> Vec<u8> {
         .collect()
 }
 
-/// Every card in the game, at every berth, dry and flooded, on a direct order
-/// and on a turn by leave: who the card says may land there, and who does.
+/// Every card in the game, at every berth, dry and flooded: who the card says
+/// may land there, and who does.
 #[test]
 fn every_card_says_what_the_landing_rule_does() {
     let (mut cards, mut landings) = (0, 0);
@@ -248,21 +338,20 @@ fn every_card_says_what_the_landing_rule_does() {
                 let mut night = s.night.clone();
                 night.tide.fill(if flood { 110 } else { 80 });
                 let promised = promised(&words, flood);
+                let h = Harbor::new(&night);
                 for p in 0..PLACES as u8 {
-                    for turned in [false, true] {
-                        let mut h = Harbor::new(&night);
-                        h.dest = p;
-                        h.order.place = if turned { f.request.to } else { p };
-                        assert_eq!(
-                            h.lands(&f.request, p).is_ok(),
-                            promised.contains(&p),
-                            "{}: {} at {} (flood {flood}): {words:?}",
-                            s.title,
-                            f.name,
-                            NAMES[p as usize],
-                        );
-                        landings += u32::from(promised.contains(&p));
-                    }
+                    // Nobody is put off where they got on. The card need not
+                    // say so.
+                    let here = p == f.request.from;
+                    assert_eq!(
+                        h.lands(&f.request, p, 0).is_ok(),
+                        promised.contains(&p) && !here,
+                        "{}: {} at {} (flood {flood}): {words:?}",
+                        s.title,
+                        f.name,
+                        NAMES[p as usize],
+                    );
+                    landings += u32::from(promised.contains(&p) && !here);
                 }
             }
             cards += 1;
