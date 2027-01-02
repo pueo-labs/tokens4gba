@@ -256,17 +256,28 @@ fn crew_taken
 9:  pop {r4, lr}
     bx lr
 
+@ For looking ahead: the same rules, but any trouble on the way is called the
+@ tide. To tell it from fog takes a second search.
+fn crew_open
+    push {r4-r8, lr}
+    mov r8, #1
+    b 1f
+
 @ The harbor rules. r0 = from, r1 = minute, r2 = to.
 @ Returns r0 = cause, r1 = arrival or -1, r2 = first step.
 fn crew_check
     push {r4-r8, lr}
-    mov r4, r0
+    mov r8, #0
+1:  mov r4, r0
     mov r5, r1
     mov r6, r2
     mov r3, #0
     bl crew_route
     cmn r0, #1
     bne 2f
+    cmp r8, #0
+    movne r0, #TIDE
+    bne 8f
     mov r0, r4
     mov r1, r5
     mov r2, r6
@@ -369,7 +380,7 @@ helps:
     gld r0, a_start
     gld r1, a_time
     mov r2, r7
-    bl crew_check
+    bl crew_open
     cmp r0, #CLEAR
     bne 8f
     mov r5, r1
@@ -504,7 +515,7 @@ fn crew_policy
     gld r1, a_time
     add r1, r1, r8
     gld r2, a_place
-    bl crew_check
+    bl crew_open
     cmp r0, #CLEAR
     bne 51f
     cmp r1, #MINUTES
