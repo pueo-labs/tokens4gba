@@ -36,10 +36,15 @@ Whenever she lies at a berth, whoever belongs there lands, also after an order
 is called off. Somebody for whom it would only do is asked about, once: you say
 whether they get off. The person you named gets off without a question.
 
-Landing at the berth on the card, or by leave that you gave before the trouble,
-is worth full points. Another berth chosen without leave, or a late landing, is
-worth less. Nobody is put off where they came aboard. When somebody stays aboard
-or cannot come aboard, she says who and why, once. The ferry carries two.
+The berth on the card counts three, another that will do counts two, and late
+counts one. A turn by leave counts three only if the berth shut after she sailed.
+To order a berth that is shut already earns nothing extra. Nobody is put off
+where they came aboard. When the person you named stays aboard, or somebody
+cannot come aboard, she says who and why, once.
+
+The ferry carries two. Whoever you sent her to fetch is seated first, and she
+keeps a seat for them on the way. If that leaves others on the quay, she says so
+before you agree.
 
 ## The interface
 
@@ -83,8 +88,8 @@ it is called from your A button, or by an order you already accepted.
    another first.
 3. If it is not, and the trouble is the one you gave leave for, divert to the
    quickest berth where that person can land.
-4. If the trouble is the tide or a ship in the berth, look ahead 90 minutes and
-   offer to hold.
+4. If the trouble is the tide or a ship in the berth, try every minute of the
+   next 90 and offer to hold for the one that gets there first.
 5. Otherwise refuse and say what is in the way. She names leave that would help
    only if it would change the plan and get that person ashore before one.
 
@@ -93,7 +98,8 @@ her, hold her or stop her, and each is reported and written in the log.
 
 ## Bounds
 
-- Each question looks at 14 channels and 7 berths and at most 10 tide steps.
+- Each question looks at 14 channels and 7 berths. To hold, she searches the
+  chart again only for minutes when the tide opens or shuts something.
 - B stops her while she works and refuses a plan. Under way it asks whether to
   call the voyage off, and she lies at the next mark.
 - The clock runs while she sails, and while R is held. Lying still it waits, and
@@ -108,9 +114,12 @@ her, hold her or stop her, and each is reported and written in the log.
 
 ## Memory
 
-The save keeps two things about you. She offers the exception you have most
+The save keeps three things. She offers the exception you have most
 often used for a need like theirs, and she warns you about a berth that has turned you
-away twice or more. Starting over clears both.
+away twice or more. And it keeps how the last trip went, on the rota or in open
+water, for each of the 16 people who turn up in open water: in time, late or
+left behind. When one of them calls there, they have something to say about it.
+Starting over clears all three.
 
 ## Her lines
 
@@ -129,12 +138,16 @@ by minute, not from the routine that made the plan.
   nights and in weather nobody would write. It fails if a line is heard while
   its condition is false, if a time slips and she does not say so, if somebody
   lands late without a warning, if advice would help nobody, if anybody is left
-  aboard at their own berth, or if a line is never heard at all. `FERRY_PLAYS`
-  sets the number of watches. Nine false lines and choices are planted, and each
+  aboard at their own berth, or if a line is never heard at all. An order has to
+  be carried out as it was worded: the person she went to fetch comes aboard, and
+  whoever she said would find no seat does not. Advice to wait has to name the
+  best minute, and "nowhere else" has to be so. Watches come in pairs that share
+  a log, and what people remember has to be what happened. `FERRY_PLAYS` sets the
+  number of watches. Nine false lines and choices are planted, and each
   has to be caught.
 - `tests/game_rules.rs` runs the ARM routines on a processor model. It compares
   random orders, single minutes from any state, and whole nights, in state and
   word for word. It also feeds the validator guesses and known bad plans, which
-  have to be refused.
+  have to be refused. And it plays the 40 fixed habits of `src/game/habits.rs`.
 - `tests/game_play.rs` lets a careless dispatcher loose on nine shifts in a full
   emulator core and compares the words on the screen with the table.

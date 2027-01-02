@@ -20,7 +20,12 @@ Eight nights, each adding one thing: the radio, the tide, the fog, other ships,
 the dark lighthouse, the spring tide, two doctors, then all of it. Three stars a
 night, counted from points, and the card shows who was left behind. An ending
 whose dawn is as bright as your stars, and which counts who got there. Then Open Water, 24 more
-shifts with no script and a best card to beat.
+shifts with no script and a best card to beat, and people who remember you.
+
+Night 1 is kind to everybody and ends on one small choice, with a goat in it.
+Night 2 teaches leave. From night 3 on, no fixed habit, such as "earliest
+deadline first and always leave for the tide", earns the third star, and at least
+four different good plans do. A test plays 40 habits on every night to keep it so.
 
 ## Picture
 
@@ -43,7 +48,8 @@ home. Each has a face on the card. Every passenger landed on a campaign night
 lights a window in the title town, and the save keeps it lit.
 
 A new player chooses between two screens: Night, and Bright for a screen with no
-light. Bright has its own palettes and not one new tile. Both are in the title
+light. Bright has its own palettes and not one new tile, and its panel, clock and
+tide board are ink on paper. Both are in the title
 and pause menus, next to Full or Soft lightning.
 
 The title is a brass sign over the harbor. The same sign, moon, lighthouse and
@@ -109,7 +115,7 @@ Night 1 teaches them, and "hold R" stands on the card while the clock waits.
 
 | Part | Used | Limit |
 | --- | --- | --- |
-| ROM | 830 KB | 32 MB |
+| ROM | 836 KB | 32 MB |
 | Fast memory, code and data | 17 KB | 31 KB before the stacks |
 | Work memory | 10.4 KB | 256 KB |
 | Busy lines in a frame, usual play | about 60 | 228 |

@@ -967,7 +967,7 @@ fn every_night_can_be_won_and_no_habit_wins_the_later_ones() {
         let (low, high) = (points.iter().min().unwrap(), points.iter().max().unwrap());
         let good = courses(&s.night, 200, three).len();
         println!("{n}: best {best} of {most}, {marks:?}, habits {low} to {high}, {good} plans");
-        assert!(good >= 2, "night {n} has {good} good plans");
+        assert!(good >= 4, "night {n} has {good} good plans");
         match n {
             1 => assert!(*low >= two, "the first night is kind"),
             2 => assert!(*low >= one, "the second night is kind"),
