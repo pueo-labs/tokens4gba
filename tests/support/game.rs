@@ -88,9 +88,11 @@ pub fn wild_night(d: &mut Dice) -> Night {
         fog = (fog + roll_in).clamp(40, 255);
         (n.tide[t], n.fog[t], n.taken[t], n.flags[t]) = (tide as u8, fog as u8, taken, lamp);
     }
+    // Now and then nobody calls for the first hour or so.
+    let lull = if d.roll(4) == 0 { 70 } else { 0 };
     for i in 0..1 + d.roll(10) as u16 {
         let from = d.byte(PLACES);
-        let appears = i * d.roll(30) as u16;
+        let appears = lull + i * d.roll(30) as u16;
         n.requests.push(Request {
             from,
             to: (from + 1 + d.byte(PLACES - 1)) % PLACES as u8,

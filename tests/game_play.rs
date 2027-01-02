@@ -481,6 +481,56 @@ fn a_menu_opens_over_a_box_and_gives_it_back(t: &Table) {
     check(&mut c, "ASK");
 }
 
+/// Whoever is picked from the list is on the card, on the order and in the seat.
+/// Three wait at Salt Halt in the first shift, and there is one seat.
+fn a_pick_from_the_list_is_kept(t: &Table) {
+    let shift = &open_water()[0];
+    let seat = |c: &Core, i: usize| c.word(offset("seats") + 4 * i);
+    let mut fetched = BTreeSet::new();
+    for row in 0..5 {
+        let mut c = t.menu(Some(&Save::at_night(8).image()));
+        tap(&mut c, emu::DOWN);
+        into_play(&mut c);
+        while field(&c, "now") < 170 {
+            hear(&mut c);
+            c.frame(emu::R);
+        }
+        hear(&mut c);
+        tap(&mut c, emu::SELECT);
+        for _ in 0..row {
+            tap(&mut c, emu::DOWN);
+        }
+        tap(&mut c, emu::A);
+        idle(&mut c, 20);
+        let who = field(&c, "pick") as usize - 1;
+        let fare = &shift.fares[who];
+        assert!(panel(&c).starts_with(&fare.name), "{}", panel(&c));
+        if fare.request.from != HALT {
+            continue;
+        }
+        tap(&mut c, emu::A);
+        assert_eq!(field(&c, "a_serve") as usize, who, "{}", fare.name);
+        for _ in 0..40 {
+            if field(&c, "dest") == u32::from(HALT) {
+                break;
+            }
+            tap(&mut c, emu::A);
+            idle(&mut c, 20);
+        }
+        while field(&c, "dest") == u32::from(HALT) {
+            hear(&mut c);
+            c.frame(emu::R);
+        }
+        assert_eq!(seat(&c, who), 2, "{} is aboard", fare.name);
+        for (i, other) in shift.fares.iter().enumerate() {
+            let there = other.request.from == HALT && other.request.appears < 170;
+            assert!(!there || i == who || seat(&c, i) == 1, "{}", other.name);
+        }
+        fetched.insert(who);
+    }
+    assert_eq!(fetched.len(), 3, "{fetched:?}");
+}
+
 /// Bytes in one night's table.
 fn night_size() -> usize {
     std::fs::read_to_string("target/game/defs.inc")
@@ -894,7 +944,7 @@ fn the_light_sweeps_the_harbor(t: &Table) {
 type Check = (&'static str, fn(&Table));
 
 fn main() -> ExitCode {
-    let all: [Check; 17] = [
+    let all: [Check; 18] = [
         (
             "the_clock_waits_while_she_lies_still",
             the_clock_waits_while_she_lies_still,
@@ -914,6 +964,7 @@ fn main() -> ExitCode {
         ("cold_boot_to_ending", cold_boot_to_ending),
         ("a_wrong_chart_is_caught", a_wrong_chart_is_caught),
         ("an_open_water_shift", an_open_water_shift),
+        ("a_pick_from_the_list_is_kept", a_pick_from_the_list_is_kept),
         ("the_log_survives_power_off", the_log_survives_power_off),
         (
             "a_torn_save_costs_one_night_at_most",

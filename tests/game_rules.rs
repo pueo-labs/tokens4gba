@@ -814,6 +814,7 @@ fn any_minute_ends_the_same_on_the_cartridge() {
             ("lit", before.lamp().into()),
             ("dest", before.dest.into()),
             ("eta", before.eta),
+            ("quiet", before.quiet),
             ("o_place", before.order.place.into()),
             ("o_serve", before.order.serve.into()),
             ("o_unless", before.order.unless.into()),
