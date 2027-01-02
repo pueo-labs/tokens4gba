@@ -1264,6 +1264,20 @@ fn the_briefings_tell_the_truth() {
         unless: 0,
     };
 
+    // Old Brandt is aboard from the start, and the creek is dry. She waits for the
+    // water as long as she said, and no longer.
+    let mut h = claims(2, "up to an hour and a half.");
+    let opens = (0..MINUTES).find(|t| {
+        h.now = *t;
+        h.ask(plain(MARSH, 0)).verdict == HOLD
+    });
+    let plan = h.plan;
+    println!(
+        "she offers to wait from minute {opens:?}, for {}",
+        plan.wait
+    );
+    assert!(opens.is_some_and(|t| t > 0) && plan.wait == 90);
+
     let h = claims(4, "Two coasters in tonight");
     let ships = (0..PLACES).map(|p| {
         let there = |t: usize| h.night.taken[t] >> p & 1;
