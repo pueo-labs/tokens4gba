@@ -1,5 +1,6 @@
 //! The campaign: eight authored nights, and the open-water shifts.
 
+use super::habits;
 use super::paint::speck;
 use super::rules::*;
 use std::collections::BTreeSet;
@@ -42,7 +43,7 @@ pub fn rule(r: &Request) -> String {
         [] => format!("Only {to} will do."),
         _ if r.need == HOME => format!("{to}, or any other hearth."),
         [p] if wet(p) => format!("{to}. {} in a flood.", name(p)),
-        [p] if wet(r.to) => format!("\x01{}\x02, or {} in a flood.", name(p), name(r.to)),
+        [p] if wet(r.to) => format!("{to} in a flood. If not, {}.", name(p)),
         [p] => format!("{to}, or {}.", name(p)),
         [p, q] if wet(q) => format!("{to}, {}. {} in a flood.", name(p), name(q)),
         _ => panic!("no words for {other:?}"),
@@ -193,12 +194,22 @@ pub fn campaign() -> Vec<Shift> {
             "Stitched up, cheerful, and no luggage.",
         ),
         fare(
+            "A goat",
+            FORT,
+            QUAY,
+            HOME,
+            Any,
+            95,
+            160,
+            "Has eaten the fort garden. Hurry.",
+        ),
+        fare(
             "Lamp oil",
             HALT,
             QUAY,
             CARGO,
             Any,
-            130,
+            110,
             240,
             "Four drums off the train, one dented.",
         ),
@@ -304,10 +315,10 @@ pub fn campaign() -> Vec<Shift> {
             "See the mud? The board on the right is the water. The \x01flats\x02 want it at blue, the \x01marsh creek\x02 at green.",
             "I carry the tide table. If you say nothing else, I will wait for the water.",
             "But say \x01unless the tide shuts it\x02 and I may turn to another berth that will do for them.",
-            "A turn you gave me leave for counts \x01in full\x02. Changing your mind for them counts less.",
+            "The berth on the card counts \x01three\x02. Another that will do counts \x01two\x02, and late counts one.",
             "Some folk do not mind where they land. Some mind very much. Read the card.",
         ],
-        "Everyone ashore, and the tide none the wiser. Nicely judged.",
+        "Everyone ashore, and the tide none the wiser.",
         "Once more, and watch the board on the right.",
     );
 
@@ -328,7 +339,7 @@ pub fn campaign() -> Vec<Shift> {
             LIGHT,
             CARGO,
             Only,
-            20,
+            30,
             190,
             "Valves for the light, packed in straw.",
         ),
@@ -338,8 +349,8 @@ pub fn campaign() -> Vec<Shift> {
             HALT,
             TRAIN,
             Any,
-            95,
-            128,
+            70,
+            125,
             "Two sisters, one trunk, no agreement.",
         ),
         fare(
@@ -348,28 +359,28 @@ pub fn campaign() -> Vec<Shift> {
             HALT,
             TRAIN,
             Any,
+            50,
             90,
-            240,
             "Cold, wet, and owed a train.",
         ),
         fare(
             "Nurse Pell",
-            HALT,
-            INFIRMARY,
+            FORT,
+            EAST,
             DOCTOR,
             Any,
-            150,
-            285,
+            130,
+            245,
             "Called back in. They are short of hands.",
         ),
         fare(
             "Night porter",
-            INFIRMARY,
-            FORT,
+            QUAY,
+            MARSH,
             HOME,
             Any,
-            150,
-            180,
+            95,
+            125,
             "On his feet since noon.",
         ),
     ];
@@ -378,18 +389,18 @@ pub fn campaign() -> Vec<Shift> {
         2,
         night(
             Tide {
-                base: 74.0,
-                amp: 8.0,
-                high: 120.0,
-                period: 300.0,
+                base: 83.0,
+                amp: 11.0,
+                high: -90.0,
+                period: 320.0,
             },
             &[
                 (0, 255),
-                (50, 244),
-                (90, 150),
-                (150, 120),
-                (210, 190),
-                (260, 255),
+                (25, 255),
+                (95, 118),
+                (130, 132),
+                (220, 162),
+                (245, 255),
             ],
             &[],
             &[],
@@ -409,7 +420,7 @@ pub fn campaign() -> Vec<Shift> {
     let f = vec![
         fare(
             "Timber",
-            HALT,
+            FORT,
             QUAY,
             CARGO,
             Any,
@@ -423,8 +434,8 @@ pub fn campaign() -> Vec<Shift> {
             INFIRMARY,
             DOCTOR,
             Any,
-            0,
-            90,
+            10,
+            50,
             "Chest pains, and making jokes.",
         ),
         fare(
@@ -432,30 +443,30 @@ pub fn campaign() -> Vec<Shift> {
             QUAY,
             HALT,
             TRAIN,
-            Any,
+            Only,
             60,
-            190,
+            95,
             "Nine voices, one ticket.",
+        ),
+        fare(
+            "Mrs Oake",
+            INFIRMARY,
+            HALT,
+            HOME,
+            Any,
+            70,
+            110,
+            "The goat is loose in the cabbages.",
         ),
         fare(
             "Ice crates",
             FORT,
-            EAST,
+            QUAY,
             CARGO,
             Any,
             100,
-            220,
+            135,
             "For the east shed, if it were allowed.",
-        ),
-        fare(
-            "Mrs Oake",
-            HALT,
-            FORT,
-            HOME,
-            Only,
-            130,
-            270,
-            "The goat is loose in the cabbages.",
         ),
         fare(
             "Dr Hale",
@@ -463,8 +474,8 @@ pub fn campaign() -> Vec<Shift> {
             EAST,
             DOCTOR,
             Any,
-            170,
-            285,
+            180,
+            235,
             "A fall at the east shed.",
         ),
     ];
@@ -473,10 +484,10 @@ pub fn campaign() -> Vec<Shift> {
         1,
         night(
             Tide {
-                base: 74.0,
-                amp: 14.0,
+                base: 77.0,
+                amp: 17.0,
                 high: 200.0,
-                period: 400.0,
+                period: 360.0,
             },
             &CALM,
             &[(QUAY, 20, 85), (HALT, 85, 190)],
@@ -490,7 +501,7 @@ pub fn campaign() -> Vec<Shift> {
             "I can wait for one to sail. Say \x01unless it is taken\x02 and I will find them another berth instead.",
             "And \x01East Pier\x02 is kept clear for the medic. I will not lay cargo there, whoever asks.",
         ],
-        "Everyone ashore, and not one crate on the medic's pier. That is down to you.",
+        "Everyone ashore, and nobody swore at a coaster. Not out loud.",
         "Shall we try again, with sharper elbows?",
     );
 
@@ -512,27 +523,27 @@ pub fn campaign() -> Vec<Shift> {
             HOME,
             Any,
             10,
-            200,
+            50,
             "She has walked home in worse.",
         ),
         fare(
             "Telegram boy",
             HALT,
-            FORT,
+            QUAY,
             HOME,
             Only,
             70,
-            230,
+            135,
             "One letter, for one hand.",
         ),
         fare(
             "Mr Finch",
             FORT,
-            INFIRMARY,
+            EAST,
             DOCTOR,
             Any,
-            120,
-            240,
+            110,
+            140,
             "Not joking now.",
         ),
         fare(
@@ -541,8 +552,8 @@ pub fn campaign() -> Vec<Shift> {
             QUAY,
             HOME,
             Any,
-            140,
-            290,
+            120,
+            295,
             "Soaked through, and proud of it.",
         ),
     ];
@@ -551,18 +562,18 @@ pub fn campaign() -> Vec<Shift> {
         2,
         night(
             Tide {
-                base: 72.0,
-                amp: 12.0,
-                high: 40.0,
-                period: 420.0,
+                base: 69.0,
+                amp: 18.0,
+                high: -20.0,
+                period: 400.0,
             },
             &[
                 (0, 216),
-                (20, 232),
-                (56, 240),
+                (25, 252),
+                (41, 240),
                 (80, 176),
-                (110, 104),
-                (230, 128),
+                (135, 104),
+                (195, 84),
                 (290, 200),
             ],
             &[],
@@ -607,8 +618,8 @@ pub fn campaign() -> Vec<Shift> {
             FORT,
             HOME,
             Any,
-            40,
-            190,
+            25,
+            180,
             "The sea is in his kitchen.",
         ),
         fare(
@@ -617,7 +628,7 @@ pub fn campaign() -> Vec<Shift> {
             EAST,
             DOCTOR,
             Any,
-            60,
+            55,
             200,
             "The overflow beds are at the east shed.",
         ),
@@ -627,8 +638,8 @@ pub fn campaign() -> Vec<Shift> {
             EAST,
             CARGO,
             Any,
-            110,
-            250,
+            125,
+            235,
             "To shore up the pier.",
         ),
         fare(
@@ -637,8 +648,8 @@ pub fn campaign() -> Vec<Shift> {
             QUAY,
             HOME,
             Any,
-            95,
-            180,
+            75,
+            215,
             "The child has counted every gull.",
         ),
     ];
@@ -647,8 +658,8 @@ pub fn campaign() -> Vec<Shift> {
         3,
         night(
             Tide {
-                base: 84.0,
-                amp: 36.0,
+                base: 87.0,
+                amp: 27.0,
                 high: 130.0,
                 period: 300.0,
             },
@@ -664,7 +675,7 @@ pub fn campaign() -> Vec<Shift> {
             "The bridge is no good either. At the top of the tide I would take the funnel off.",
             "When the quay floods, the medic rule lifts and \x01East Pier\x02 takes anyone. That is the law, not me.",
         ],
-        "Everyone ashore, and dry to the ankle at least. Good work.",
+        "Everyone ashore, and dry to the ankle at least.",
         "Dry your boots. We go again.",
     );
 
@@ -676,7 +687,7 @@ pub fn campaign() -> Vec<Shift> {
             DOCTOR,
             Only,
             0,
-            70,
+            170,
             "There is fever at the fort.",
         ),
         fare(
@@ -686,7 +697,7 @@ pub fn campaign() -> Vec<Shift> {
             DOCTOR,
             Any,
             10,
-            100,
+            80,
             "New in town, and lost already.",
         ),
         fare(
@@ -695,7 +706,7 @@ pub fn campaign() -> Vec<Shift> {
             FORT,
             DOCTOR,
             Only,
-            70,
+            90,
             165,
             "Cold box, red tape. Do not shake.",
         ),
@@ -705,18 +716,18 @@ pub fn campaign() -> Vec<Shift> {
             HALT,
             TRAIN,
             Any,
-            80,
-            200,
+            85,
+            205,
             "Nine bags for the night train.",
         ),
         fare(
             "Nell",
-            FORT,
+            INFIRMARY,
             MARSH,
             HOME,
-            Any,
-            120,
-            240,
+            Only,
+            70,
+            210,
             "Fever broken, and hungry.",
         ),
         fare(
@@ -725,8 +736,8 @@ pub fn campaign() -> Vec<Shift> {
             EAST,
             DOCTOR,
             Any,
-            190,
-            292,
+            225,
+            255,
             "No sleep for the doctor. East ward next.",
         ),
     ];
@@ -736,12 +747,12 @@ pub fn campaign() -> Vec<Shift> {
         night(
             Tide {
                 base: 62.0,
-                amp: 30.0,
-                high: 10.0,
-                period: 330.0,
+                amp: 33.0,
+                high: -20.0,
+                period: 350.0,
             },
-            &[(0, 255), (100, 250), (150, 165), (230, 150), (290, 220)],
-            &[(HALT, 120, 190), (INFIRMARY, 45, 95)],
+            &[(0, 255), (125, 251), (155, 169), (230, 130), (290, 236)],
+            &[(HALT, 110, 165), (INFIRMARY, 45, 120)],
             &[],
             false,
             &f,
@@ -764,7 +775,7 @@ pub fn campaign() -> Vec<Shift> {
             HOME,
             Keeper,
             0,
-            190,
+            185,
             "The gale has his window out.",
         ),
         fare(
@@ -794,7 +805,7 @@ pub fn campaign() -> Vec<Shift> {
             CARGO,
             Only,
             60,
-            210,
+            220,
             "If the lamp goes, these are the lamp.",
         ),
         fare(
@@ -813,8 +824,8 @@ pub fn campaign() -> Vec<Shift> {
             QUAY,
             HOME,
             Any,
-            150,
-            270,
+            110,
+            155,
             "Wants to be useful. Or asleep.",
         ),
         fare(
@@ -823,7 +834,7 @@ pub fn campaign() -> Vec<Shift> {
             FORT,
             HOME,
             Any,
-            200,
+            195,
             295,
             "I packed it. It is still warm.",
         ),
@@ -833,21 +844,21 @@ pub fn campaign() -> Vec<Shift> {
         3,
         night(
             Tide {
-                base: 86.0,
+                base: 80.0,
                 amp: 34.0,
-                high: 110.0,
+                high: 90.0,
                 period: 260.0,
             },
             &[
                 (0, 255),
-                (40, 255),
+                (25, 255),
                 (90, 190),
                 (130, 190),
                 (170, 90),
-                (240, 120),
+                (240, 128),
                 (290, 210),
             ],
-            &[(HALT, 90, 130)],
+            &[(HALT, 95, 130)],
             &[(85, 400)],
             true,
             &f,
@@ -855,7 +866,7 @@ pub fn campaign() -> Vec<Shift> {
         f,
         &[
             "Glass is falling, Dispatch. Rain, a spring tide and the bank standing off the rock.",
-            "If the \x01lamp\x02 goes, Ede has to be out there. I would carry him first, but it is your watch.",
+            "If the \x01lamp\x02 goes, Ede has to be out there. But take him first and \x01Dr Amsel\x02 will be late, for the quay floods.",
             "Seven names tonight. I have been over it twice, and it \x01can\x02 be done. Not easily.",
             "Whatever comes, I will tell you what I can do and what I will not. Ready when you are.",
         ],
@@ -1206,16 +1217,16 @@ pub fn replay<'n>(night: &'n Night, log: &Log) -> (Harbor<'n>, Course) {
     }
 }
 
-/// The most people anybody can find a way to land.
-pub fn land_most(night: &Night, width: usize) -> (u16, Log) {
-    search(
-        night,
-        width,
-        &ANY,
-        true,
-        &|h| h.seats.iter().filter(|s| **s == Seat::Done).count() as u16,
-        &mut |_, _| {},
-    )
+/// The most of something anybody can find a way to, from some moment on.
+pub fn the_most(from: &Harbor, width: usize, worth: &dyn Fn(&Harbor) -> u16) -> (u16, Log) {
+    search_on(from, width, &ANY, true, worth, &mut |_, _| {})
+}
+
+/// The most people anybody can find a way to land, from some moment on.
+pub fn land_most(from: &Harbor, width: usize) -> (u16, Log) {
+    the_most(from, width, &|h| {
+        h.seats.iter().filter(|s| **s == Seat::Done).count() as u16
+    })
 }
 
 /// Every order worth trying from here.
@@ -1256,7 +1267,18 @@ fn search(
     worth: &dyn Fn(&Harbor) -> u16,
     seen: &mut dyn FnMut(&Harbor, &Log),
 ) -> (u16, Log) {
-    let mut beam = vec![(Harbor::new(night), Log::new())];
+    search_on(&Harbor::new(night), width, exceptions, swap, worth, seen)
+}
+
+fn search_on<'n>(
+    from: &Harbor<'n>,
+    width: usize,
+    exceptions: &[u8],
+    swap: bool,
+    worth: &dyn Fn(&Harbor) -> u16,
+    seen: &mut dyn FnMut(&Harbor, &Log),
+) -> (u16, Log) {
+    let mut beam = vec![(from.clone(), Log::new())];
     let mut best: (u16, Log) = (0, Log::new());
     while !beam.is_empty() {
         let mut next: Vec<(Harbor, Log)> = Vec::new();
@@ -1327,19 +1349,45 @@ fn search(
     best
 }
 
-/// Every open-water shift in the cartridge, each proved by the solver.
+/// A shift opens all over the harbor: four berths or more among the first three
+/// trips, and the station in one of them at most.
+fn varied(s: &Shift) -> bool {
+    let first: Vec<[u8; 2]> = s.fares[..3]
+        .iter()
+        .map(|f| [f.request.from, f.request.to])
+        .collect();
+    let berths: BTreeSet<u8> = first.iter().flatten().copied().collect();
+    berths.len() >= 4 && first.iter().filter(|f| f.contains(&HALT)).count() <= 1
+}
+
+/// The seeds of the shifts in the cartridge: what `find_shifts` finds. The
+/// search takes a while, so a test checks the list and a build only reads it.
+const SEEDS: [u32; SHIFTS] = [
+    10, 13, 14, 19, 20, 37, 42, 53, 54, 95, 105, 106, 107, 108, 120, 122, 130, 131, 145, 152, 153,
+    160, 169, 187,
+];
+
+/// Look for shifts that open all over the harbor, that the solver can finish,
+/// and that are worth a choice: no fixed habit earns the last star.
+pub fn find_shifts() -> Vec<u32> {
+    (1..)
+        .filter(|seed| worth_a_shift(&open_shift(*seed)))
+        .take(SHIFTS)
+        .collect()
+}
+
+fn worth_a_shift(s: &Shift) -> bool {
+    varied(s) && {
+        let best = solve(&s.night, 40).0;
+        best >= 17 && habits::best(&s.night).0 < marks(best)[2]
+    }
+}
+
+/// Every open-water shift in the cartridge.
 pub fn open_water() -> Vec<Shift> {
-    static ALL: std::sync::OnceLock<Vec<Shift>> = std::sync::OnceLock::new();
-    ALL.get_or_init(|| {
-        let mut all: Vec<Shift> = (1..)
-            .map(open_shift)
-            .filter(|s| solve(&s.night, 40).0 >= 17)
-            .take(SHIFTS)
-            .collect();
-        tell_stories(&mut all);
-        all
-    })
-    .clone()
+    let mut all: Vec<Shift> = SEEDS.into_iter().map(open_shift).collect();
+    tell_stories(&mut all);
+    all
 }
 
 /// Everybody's story moves on as the shifts go by.

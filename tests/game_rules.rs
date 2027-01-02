@@ -4,10 +4,14 @@
 #[path = "support/game.rs"]
 mod support;
 
+use std::collections::BTreeSet;
+
 use armv4t_emu::{Cpu, Memory, Mode, reg};
+use ferry::game::habits;
 use ferry::game::layout::offset;
 use ferry::game::nights::{
-    ANY, EBBING, campaign, land_most, marks, open_water, solve, solve_by_the_card, streams, table,
+    ANY, Act, EBBING, campaign, courses, land_most, marks, open_water, replay, solve,
+    solve_by_the_card, streams, table, the_most,
 };
 use ferry::game::rules::*;
 use ferry::game::says::{Mate, SAYS, Speech};
@@ -949,27 +953,102 @@ fn the_person_or_the_exception_alone_changes_the_voyage() {
 }
 
 #[test]
-fn every_night_can_be_won_and_later_ones_reward_leave() {
-    let mut gain = Vec::new();
-    for s in campaign() {
-        let (best, orders) = solve(&s.night, 200);
+fn every_night_can_be_won_and_no_habit_wins_the_later_ones() {
+    println!("stars by habit, and the good plans, on each night:");
+    for (i, s) in campaign().iter().enumerate() {
+        let n = i + 1;
+        let (best, log) = solve(&s.night, 200);
         let most = s.fares.len() as u16 * 3;
-        assert!(best * 4 >= most * 3, "{}: {best} of {most}", s.title);
-        assert!(!orders.is_empty());
-        let [one, two, three] = marks(best);
+        assert!(best * 5 >= most * 4, "{}: {best} of {most}", s.title);
+        let marks = marks(best);
+        let [one, two, three] = marks;
         assert!(0 < one && one < two && two < three && three <= best);
-        // Somebody who only follows the cards does better with leave to turn.
-        let [with, without] = [&ANY[..], &[CLEAR]].map(|l| solve_by_the_card(&s.night, 200, l));
-        gain.push(with.saturating_sub(without));
-        println!(
-            "{}: best {best} of {most}, by the card {with}, without leave {without}",
-            s.title
-        );
+        let points: Vec<u16> = habits::all().map(|h| h.play(&s.night).points).collect();
+        let (low, high) = (points.iter().min().unwrap(), points.iter().max().unwrap());
+        let good = courses(&s.night, 200, three).len();
+        println!("{n}: best {best} of {most}, {marks:?}, habits {low} to {high}, {good} plans");
+        assert!(good >= 2, "night {n} has {good} good plans");
+        match n {
+            1 => assert!(*low >= two, "the first night is kind"),
+            2 => assert!(*low >= one, "the second night is kind"),
+            _ => assert!(*high < three, "night {n}: a habit gets {high}"),
+        }
+        // Give every order of the best plan a wrong exception, one at a time.
+        let plan = replay(&s.night, &log).0;
+        let worst = (0..log.len())
+            .flat_map(|k| ANY.map(|unless| (k, unless)))
+            .filter_map(|(k, unless)| {
+                let mut log = log.clone();
+                let Act::Give(order) = &mut log[k].1 else {
+                    return None;
+                };
+                order.unless = unless;
+                Some(replay(&s.night, &log).0.points)
+            })
+            .min()
+            .expect("orders");
+        println!("   a wrong exception costs up to {}", plan.points - worst);
     }
-    assert_eq!(gain[0], 0, "the first night needs no leave");
-    let nights = gain.iter().filter(|g| **g > 0).count();
-    assert!(nights >= 4, "leave to turn only helps on {nights} nights");
-    assert_eq!(open_water().len(), 24);
+    // The nights that are about an exception need it.
+    let gain = |n: usize, unless: u8| {
+        let night = &campaign()[n - 1].night;
+        let with = |e: &[u8]| solve_by_the_card(night, 200, e);
+        with(&[CLEAR, unless]) - with(&[CLEAR])
+    };
+    assert!(gain(3, FOG) > 0);
+    assert!(gain(4, TAKEN) > 0);
+    assert!(gain(5, FOG) > 0);
+    let seven = &campaign()[6].night;
+    let [any, none] = [&ANY[..], &[CLEAR]].map(|e| solve_by_the_card(seven, 200, e));
+    assert!(any >= none + 3, "night 7 is about leave: {any} and {none}");
+}
+
+/// The shifts in the cartridge are the ones the search finds, and it looks for
+/// shifts where a fixed habit misses the last star.
+#[test]
+fn open_water_is_worth_a_choice() {
+    let shifts = open_water();
+    assert_eq!(shifts.len(), 24);
+    let mut first = BTreeSet::new();
+    for (i, s) in shifts.iter().enumerate() {
+        let three = marks(solve(&s.night, 60).0)[2];
+        let habit = habits::best(&s.night).0;
+        assert!(habit < three, "shift {}: {habit} of {three}", i + 1);
+        let trips = s.fares[..3].iter().map(|f| [f.request.from, f.request.to]);
+        let halt = trips.clone().filter(|t| t.contains(&HALT)).count();
+        assert!(halt <= 1, "shift {} opens at Salt Halt", i + 1);
+        first.extend(trips.take(1));
+    }
+    assert!(first.len() >= 8, "first trips: {first:?}");
+}
+
+/// Nobody can be lost by taking the mate's advice on the last night, and what
+/// she says it costs is what it costs.
+#[test]
+fn ede_first_is_late_for_dr_amsel_and_loses_nobody() {
+    let s = &campaign()[7];
+    assert!(
+        s.brief
+            .concat()
+            .contains("will be late, for the quay floods")
+    );
+    let who = |name: &str| s.fares.iter().position(|f| f.name == name).unwrap();
+    let (ede, amsel) = (who("Keeper Ede"), who("Dr Amsel"));
+    let in_time = |h: &Harbor| u16::from(h.seats[amsel] == Seat::Done && h.tardy >> amsel & 1 == 0);
+    let mut h = Harbor::new(&s.night);
+    assert_eq!(the_most(&h, 100, &in_time).0, 1, "there is another way");
+    h.send(Order {
+        place: LIGHT,
+        serve: ede as u8,
+        unless: 0,
+    });
+    while h.dest != NOWHERE {
+        h.tick();
+    }
+    assert_eq!(h.node, LIGHT);
+    assert!(h.level(h.now + 34) >= SPRING, "the quay is under");
+    assert_eq!(the_most(&h, 100, &in_time).0, 0);
+    assert_eq!(land_most(&h, 300).0, 7);
 }
 
 /// What the briefings say about a night is so.
@@ -1028,7 +1107,7 @@ fn the_briefings_tell_the_truth() {
 
     let h = claims(8, "Seven names tonight");
     assert_eq!(h.night.requests.len(), 7);
-    let (landed, _) = land_most(h.night, 400);
+    let (landed, _) = land_most(&h, 400);
     assert_eq!(landed, 7, "all seven can be landed");
 }
 

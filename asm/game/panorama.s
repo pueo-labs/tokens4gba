@@ -998,8 +998,14 @@ card_text:
     ldr r1, =words_buf
     mov r7, #1
     cmp r5, #3                  @ say how far off the next star is
-    ldrhs r0, =M_CARD
-    bhs 9f
+    blo 10f
+    gld r0, landed              @ a word of praise, if nobody was left
+    gld r2, nreq
+    cmp r0, r2
+    ldr r0, =M_CARD
+    addeq r0, r0, #1
+    b 9f
+10:
     gld r0, night
     add r0, r0, r5
     ldr r2, =1441

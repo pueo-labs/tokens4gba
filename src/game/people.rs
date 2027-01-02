@@ -5,7 +5,9 @@ use super::paint::{Canvas, Rgb, bayer, hex};
 use super::rules::CARGO;
 
 /// How many different people, counting things in crates as one.
-pub const LOOKS: usize = 16;
+pub const LOOKS: usize = 17;
+/// The one who is not a person.
+const GOAT: usize = LOOKS - 1;
 /// Stand, wave, and two steps.
 pub const POSES: usize = 4;
 
@@ -58,7 +60,7 @@ const PLAIN: Look = Look {
 };
 
 /// Everybody but number 0, which is a crate.
-const PEOPLE: [(&str, Look); LOOKS - 1] = [
+const PEOPLE: [(&str, Look); GOAT - 1] = [
     (
         "Mrs Oake",
         Look {
@@ -241,6 +243,7 @@ pub fn look(name: &str, need: u8) -> u8 {
         n if need == CARGO || crates.iter().any(|c| n.contains(c)) => 0,
         "Choir" | "The choir" => 13,
         "Two cousins" => 10,
+        "A goat" => GOAT as u8,
         _ => 14,
     };
     known.map_or(other, |p| p as u8 + 1)
@@ -303,10 +306,63 @@ fn crates() -> Canvas {
     c
 }
 
+/// She is looking at your hat.
+fn goat() -> Canvas {
+    let mut c = Canvas::new(32, 32);
+    backdrop(&mut c);
+    let (coat, dim, deep) = (hex(WHITE), hex(0xe8b084), hex(0xa86a4c));
+    for y in 21..32 {
+        let half = 6 + (y - 21);
+        for x in 15 - half..15 + half {
+            c.set(x, y, if x < 18 { coat } else { dim });
+        }
+    }
+    // Horns, swept back, and ears held out.
+    for (i, x) in [(0, 10), (0, 11), (1, 20), (1, 21)] {
+        let lean = if i == 0 { -3 } else { 3 };
+        c.line(x, 9, x + lean, 1, hex(if i == 0 { GOLD } else { OCHRE }));
+    }
+    c.disc(6.0, 12.5, 4.2, 2.2, dim);
+    c.disc(6.0, 12.5, 2.6, 1.0, deep);
+    c.disc(25.0, 12.5, 4.2, 2.2, dim);
+    c.disc(25.0, 12.5, 2.6, 1.0, deep);
+    c.disc(15.5, 13.0, 7.0, 6.0, coat);
+    c.disc(15.5, 19.5, 5.0, 6.5, coat);
+    for y in 8..26 {
+        for x in 19..24 {
+            let top = ((x as f32 - 15.5) / 7.0).hypot((y as f32 - 13.0) / 6.0) <= 1.0;
+            let nose = ((x as f32 - 15.5) / 5.0).hypot((y as f32 - 19.5) / 6.5) <= 1.0;
+            if (top || nose) && (x > 20 || bayer(x, y) > 0.5) {
+                c.set(x, y, dim);
+            }
+        }
+    }
+    // A tuft, and eyes with the pupil lying down.
+    c.rect(13, 6, 5, 3, dim);
+    c.rect(14, 5, 2, 2, coat);
+    for x in [10, 18] {
+        c.rect(x, 12, 4, 3, hex(GOLD));
+        c.rect(x, 13, 4, 1, INK);
+        c.rect(x, 11, 4, 1, deep);
+    }
+    c.rect(13, 22, 2, 1, INK);
+    c.rect(17, 22, 2, 1, INK);
+    c.rect(13, 24, 6, 1, deep);
+    c.rect(14, 26, 4, 4, dim);
+    c.rect(15, 30, 2, 2, dim);
+    // What is left of the garden.
+    c.line(19, 24, 24, 26, hex(0x2c9a78));
+    c.rect(23, 25, 3, 2, hex(0x2c9a78));
+    c
+}
+
 /// A face 32 dots square for the card.
 pub fn portrait(n: usize) -> Canvas {
     if n == 0 {
         return crates();
+    }
+    if n == GOAT {
+        return goat();
     }
     let l = &PEOPLE[n - 1].1;
     let mut c = Canvas::new(32, 32);
@@ -454,6 +510,21 @@ pub fn figure(n: usize, pose: usize) -> Canvas {
         if pose == 1 {
             c.rect(3, 6, 2, 2, hex(0xffd470));
         }
+        c.outline(hex(0x141830));
+        return c;
+    }
+    if n == GOAT {
+        let (coat, dim) = (hex(WHITE), hex(0xe8b084));
+        c.rect(1, 9, 5, 3, coat);
+        c.rect(1, 11, 5, 1, dim);
+        for x in [[1, 4], [1, 5], [0, 5], [2, 4]][pose] {
+            c.rect(x, 12, 1, 3, dim);
+        }
+        let up = i32::from(pose == 1);
+        c.rect(5, 6 - up, 2, 4, coat);
+        c.set(5, 5 - up, hex(OCHRE));
+        c.set(6, 7 - up, INK);
+        c.set(0, 8, coat);
         c.outline(hex(0x141830));
         return c;
     }

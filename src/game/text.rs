@@ -279,6 +279,10 @@ pub const LINES: &[(&str, &str)] = &[
     // The card at the end of a night. Names first, so that nobody is forgotten.
     ("CARD", "\x18 of \x19 landed. \x1a points.\n"),
     (
+        "CARD_FINE",
+        "\x18 of \x19 landed. \x1a points. Nicely judged.\n",
+    ),
+    (
         "CARD_NEXT",
         "\x18 of \x19 landed. \x1a points, star at \x1b.\n",
     ),
