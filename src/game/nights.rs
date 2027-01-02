@@ -845,7 +845,7 @@ pub fn campaign() -> Vec<Shift> {
             "Wants to be useful. Or asleep.",
         ),
         fare(
-            "Your own supper",
+            "your own supper",
             QUAY,
             FORT,
             HOME,

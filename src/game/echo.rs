@@ -226,7 +226,7 @@ pub const ECHOES: &[Echo] = &[
         "Not where he asked. He is holding a door for somebody.",
         "He had gone to sleep standing up. I steered him off.",
         "Sam never got across. I am told he was useful where he was."]),
-    Echo { whole: true, ..of(8, "Your own supper", [
+    Echo { whole: true, ..of(8, "your own supper", [
         "Your supper is on your step, Dispatch, and still warm. Eat. I have the wheel.",
         "I have left your supper at \x11, still warm. Send somebody. Or go yourself. I have the wheel.",
         "Your supper is ashore at \x11, and cold. I put my cake in with it. Do not argue.",
